@@ -1,19 +1,20 @@
 {
-  "code": 6,
-  "version": "1.5",
+  "code": 7,
+  "version": "1.6",
   "notes": [
-    "Finds new versions sooner after you open Aurora."
+    "Each movie and series shows once, even when your provider lists several versions.",
+    "Choose the version, such as 4K, in the player."
   ],
   "files": {
     "armeabi-v7a": {
       "name": "Aurora-GoogleTV.apk",
-      "size": 25852532,
-      "sha256": "7314c23556ae3e71d8dd2db4fe6232d326a9c16a581e5df5466878faeb84a4d6"
+      "size": 25858912,
+      "sha256": "7440935922a1790aa5d84db40a960b85349cc1547d41d900938bf73b975a6534"
     },
     "arm64-v8a": {
       "name": "Aurora-Phone.apk",
-      "size": 29558462,
-      "sha256": "75a0be1669a0f03a54493454a4ad8db024452b7531a19af2c1a7d7826b06752d"
+      "size": 29564842,
+      "sha256": "bbfc239b1c9de97dfe5e1c485887053a8664bb569cdcd11bf9da649b5f3a99d9"
     }
   }
 }
