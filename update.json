@@ -1,20 +1,19 @@
 {
-  "code": 7,
-  "version": "1.6",
+  "code": 8,
+  "version": "1.7",
   "notes": [
-    "Each movie and series shows once, even when your provider lists several versions.",
-    "Choose the version, such as 4K, in the player."
+    "Fixes a crash when playing movies and series."
   ],
   "files": {
     "armeabi-v7a": {
       "name": "Aurora-GoogleTV.apk",
-      "size": 25858912,
-      "sha256": "7440935922a1790aa5d84db40a960b85349cc1547d41d900938bf73b975a6534"
+      "size": 25859004,
+      "sha256": "07cb8f7397d2733a2859712bf6daaca7013b3698427a23f7797e24d479d15014"
     },
     "arm64-v8a": {
       "name": "Aurora-Phone.apk",
-      "size": 29564842,
-      "sha256": "bbfc239b1c9de97dfe5e1c485887053a8664bb569cdcd11bf9da649b5f3a99d9"
+      "size": 29564934,
+      "sha256": "fb2aa2cf48aa11418847000b3503201e82dc0d052bf04ec08247985b7c332cd6"
     }
   }
 }
