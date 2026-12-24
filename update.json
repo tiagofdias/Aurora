@@ -1,20 +1,19 @@
 {
-  "code": 5,
-  "version": "1.4",
+  "code": 6,
+  "version": "1.5",
   "notes": [
-    "The last foreign categories are gone.",
-    "Aurora now updates itself."
+    "Finds new versions sooner after you open Aurora."
   ],
   "files": {
     "armeabi-v7a": {
       "name": "Aurora-GoogleTV.apk",
-      "size": 25852528,
-      "sha256": "2ba521b12a1401ab58986004d1177212b3d66533ddd763fbe633b2f355496dfb"
+      "size": 25852532,
+      "sha256": "7314c23556ae3e71d8dd2db4fe6232d326a9c16a581e5df5466878faeb84a4d6"
     },
     "arm64-v8a": {
       "name": "Aurora-Phone.apk",
       "size": 29558462,
-      "sha256": "c653e3b00265f6bd0421fc70652373abe433c9f8000738fc993341596ba7fabc"
+      "sha256": "75a0be1669a0f03a54493454a4ad8db024452b7531a19af2c1a7d7826b06752d"
     }
   }
 }
