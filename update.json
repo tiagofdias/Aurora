@@ -1,19 +1,21 @@
 {
-  "code": 8,
-  "version": "1.7",
+  "code": 9,
+  "version": "1.8",
   "notes": [
-    "Fixes a crash when playing movies and series."
+    "Removes the 4K and 720p labels from channels, because they were often wrong.",
+    "Tries ExoPlayer again after a connection problem before switching to VLC.",
+    "The player menu says why ExoPlayer couldn't play a video."
   ],
   "files": {
     "armeabi-v7a": {
       "name": "Aurora-GoogleTV.apk",
-      "size": 25859004,
-      "sha256": "07cb8f7397d2733a2859712bf6daaca7013b3698427a23f7797e24d479d15014"
+      "size": 25859224,
+      "sha256": "0e6e90002eea6c0321e1b07e6acadb20ad576cacbbc224394bc2d5c8bb874a83"
     },
     "arm64-v8a": {
       "name": "Aurora-Phone.apk",
-      "size": 29564934,
-      "sha256": "fb2aa2cf48aa11418847000b3503201e82dc0d052bf04ec08247985b7c332cd6"
+      "size": 29565154,
+      "sha256": "1d5c7c7de2e573a11937971d278aa6e1db3348ac5e26658dd6fbc1cd21cdebbf"
     }
   }
 }
