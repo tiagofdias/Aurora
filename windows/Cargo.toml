@@ -1,0 +1,38 @@
+[package]
+name = "aurora-iptv"
+version = "0.1.0"
+edition = "2021"
+description = "A lightweight native IPTV player with embedded MDK and libmpv engines"
+license = "MIT"
+
+[dependencies]
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "accessibility"] }
+glow = "0.16"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+libloading = "0.8"
+ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+directories = "6"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+base64 = "0.22"
+log = "0.4"
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+rfd = { version = "0.15", default-features = false }
+
+[build-dependencies]
+slint-build = "1.19"
+# Always present: build scripts run on the build machine, and a Windows exe
+# cross-built from Linux needs its icon, version details and manifest too.
+winresource = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.dev.package."*"]
+opt-level = 2

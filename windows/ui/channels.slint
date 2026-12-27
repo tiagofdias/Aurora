@@ -1,0 +1,354 @@
+import { ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icon, IconButton, Button, SlimScrollBar } from "widgets.slint";
+import { ChannelRow } from "types.slint";
+
+component ChannelItem inherits Rectangle {
+    in property <ChannelRow> ch;
+    in property <bool> cursor;
+    // Arrange mode: the row is dragged, not played.
+    in property <bool> arranging;
+    in property <bool> lifted;
+    // 1: a dragged channel lands above this row, 2: below.
+    in property <int> drop-mark;
+    callback play();
+    callback toggle-favorite();
+
+    height: 56px;
+    background: lifted ? Theme.hover : ch.playing ? Theme.gold-soft : cursor ? Theme.raised : touch.has-hover ? Theme.hover.with-alpha(0.6) : transparent;
+    drop-shadow-blur: lifted ? 16px : 0px;
+    drop-shadow-color: #00000080;
+    border-radius: Theme.r-m;
+    accessible-role: list-item;
+    accessible-label: ch.name + (ch.playing ? ", playing" : "") + (ch.favorite ? ", favorite" : "");
+    accessible-item-selected: cursor;
+    accessible-action-default => { play(); }
+
+    touch := TouchArea {
+        mouse-cursor: arranging ? MouseCursor.grab : MouseCursor.pointer;
+        enabled: !arranging;
+        clicked => { root.play(); }
+    }
+
+    if drop-mark > 0: Rectangle {
+        x: 8px;
+        y: drop-mark == 1 ? 0px : parent.height - 3px;
+        width: parent.width - 16px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: Theme.gold;
+    }
+
+    // On-air marker
+    Rectangle {
+        x: 0;
+        y: 14px;
+        width: 3px;
+        height: parent.height - 28px;
+        border-radius: 1.5px;
+        background: ch.playing ? Theme.gold : transparent;
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 6px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                text: ch.name;
+                overflow: elide;
+                font-size: Theme.t-m;
+                font-weight: 650;
+                color: ch.playing ? Theme.gold : Theme.text;
+            }
+            Text {
+                text: ch.group;
+                overflow: elide;
+                font-size: Theme.t-xs;
+                color: Theme.text-3;
+            }
+        }
+        if arranging: Icon {
+            y: (parent.height - self.height) / 2;
+            source: @image-url("icons/grip.svg");
+            width: 18px;
+            height: 18px;
+            tint: Theme.text-3;
+        }
+        if !arranging: IconButton {
+            y: (parent.height - self.height) / 2;
+            size: 32px;
+            icon-size: 17px;
+            // Stays visible while the pointer is on the star itself, which
+            // takes the hover from the row underneath.
+            opacity: ch.favorite || touch.has-hover || self.hovered || root.cursor ? 1 : 0;
+            icon: ch.favorite ? @image-url("icons/star-fill.svg") : @image-url("icons/star.svg");
+            tint: ch.favorite ? Theme.gold : Theme.text-2;
+            label: ch.favorite ? "Remove from favorites" : "Add to favorites";
+            clicked => { root.toggle-favorite(); }
+        }
+    }
+}
+
+export component ChannelList inherits Rectangle {
+    in property <[ChannelRow]> channels;
+    in property <string> title;
+    in property <int> selected-group;
+    in property <bool> has-sources;
+    in property <bool> loading;
+    in property <string> loading-text;
+    // What the channel tester is doing, in a short sentence (or empty).
+    in-out property <int> cursor: 0;
+    // Dragging channels into your own order.
+    in-out property <bool> arranging;
+    callback move-channel(int, int);
+    in-out property <string> search <=> search-input.text;
+    out property <bool> search-focused: search-input.has-focus;
+    callback search-edited(string);
+    callback play(int);
+    callback toggle-favorite(int);
+    callback play-cursor();
+    callback leave-search();
+
+    public function focus-search() { search-input.focus(); search-input.select-all(); }
+    public function reveal-cursor() { list.ensure-row-visible(cursor, ScrollBehavior.instant); }
+
+    background: Theme.bg;
+
+    property <length> row-h: 56px;
+    property <int> drag-from: -1;
+    property <int> press-row: -1;
+    property <length> press-y;
+    property <length> pointer-y;
+    // The row under the pointer, counting how far the list has scrolled.
+    property <int> drag-to: drag-from < 0 ? -1 : max(0, min(channels.length - 1, floor((pointer-y - list.content-y) / row-h)));
+
+    VerticalLayout {
+        padding: 14px;
+        padding-top: 18px;
+        spacing: 12px;
+
+        // Search
+        Rectangle {
+            height: 42px;
+            border-radius: Theme.r-m;
+            background: Theme.panel;
+            border-width: search-input.has-focus ? 2px : 1px;
+            border-color: search-input.has-focus ? Theme.gold : Theme.line;
+            TouchArea { mouse-cursor: MouseCursor.text; clicked => { search-input.focus(); } }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 8px;
+                spacing: 10px;
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    source: @image-url("icons/search.svg");
+                    width: 17px;
+                    height: 17px;
+                    tint: Theme.text-3;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    if search-input.text == "": Text {
+                        width: 100%;
+                        height: 100%;
+                        text: "Search channels";
+                        color: Theme.text-3;
+                        font-size: Theme.t-m;
+                        vertical-alignment: center;
+                    }
+                    search-input := TextInput {
+                        width: 100%;
+                        height: 100%;
+                        single-line: true;
+                        vertical-alignment: center;
+                        font-size: Theme.t-m;
+                        color: Theme.text;
+                        selection-background-color: Theme.gold.with-alpha(0.35);
+                        accessible-label: "Search channels";
+                        edited => { root.cursor = 0; root.search-edited(self.text); }
+                        accepted => { root.play-cursor(); }
+                    }
+                }
+                if search-input.text != "": IconButton {
+                    y: (parent.height - self.height) / 2;
+                    size: 28px;
+                    icon-size: 15px;
+                    icon: @image-url("icons/close.svg");
+                    label: "Clear search";
+                    tint: Theme.text-2;
+                    clicked => { search-input.text = ""; root.cursor = 0; root.search-edited(""); }
+                }
+                if search-input.text == "" && !search-input.has-focus: Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: hint.preferred-width + 12px;
+                    height: 22px;
+                    border-radius: 6px;
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    hint := Text { text: "Ctrl F"; font-size: Theme.t-xs; font-weight: 600; color: Theme.text-3; }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            padding-left: 4px;
+            padding-right: 4px;
+            spacing: 8px;
+            Text {
+                text: title;
+                font-size: Theme.t-l;
+                font-weight: 800;
+                color: Theme.text;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: channels.length == 1 ? "1 channel" : channels.length + " channels";
+                font-size: Theme.t-s;
+                color: Theme.text-3;
+                vertical-alignment: center;
+            }
+            if arranging || (search == "" && channels.length > 1 && selected-group != -3): Rectangle {
+                width: arrange-label.preferred-width + 16px;
+                height: 26px;
+                y: (parent.height - self.height) / 2;
+                border-radius: Theme.r-s;
+                background: arrange-touch.pressed ? Theme.pressed : arrange-touch.has-hover ? Theme.hover : transparent;
+                accessible-role: button;
+                accessible-label: arranging ? "Done arranging" : "Arrange channels";
+                accessible-action-default => { root.arranging = !root.arranging; }
+                arrange-label := Text { text: arranging ? "Done" : "Arrange"; font-size: Theme.t-s; font-weight: 700; color: Theme.gold; }
+                arrange-touch := TouchArea { mouse-cursor: pointer; clicked => { root.arranging = !root.arranging; } }
+            }
+        }
+        if arranging: Text {
+            text: "Drag channels to change their order in this list. Alt+↑ and Alt+↓ move the highlighted one.";
+            wrap: word-wrap;
+            font-size: Theme.t-xs;
+            color: Theme.text-3;
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+            list := ListView {
+                vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                for ch[i] in channels: ChannelItem {
+                    height: row-h;
+                    // While a channel is dragged its place dims, and a line
+                    // marks where it will land.
+                    opacity: i == drag-from ? 0.35 : 1;
+                    drop-mark: i != drag-to || drag-to == drag-from ? 0 : drag-to < drag-from ? 1 : 2;
+                    ch: ch;
+                    cursor: i == root.cursor;
+                    arranging: root.arranging;
+                    play => { root.cursor = i; root.play(ch.id); }
+                    toggle-favorite => { root.toggle-favorite(ch.id); }
+                }
+            }
+            // Arrange mode: one surface over the whole list handles the
+            // drag, so it keeps working while the list scrolls under it.
+            if root.arranging: TouchArea {
+                mouse-cursor: drag-from >= 0 ? MouseCursor.grabbing : MouseCursor.grab;
+                pointer-event(e) => {
+                    if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                        let at = floor((self.mouse-y - list.content-y) / row-h);
+                        if (at >= 0 && at < channels.length) {
+                            press-row = at;
+                            press-y = self.mouse-y;
+                            root.cursor = at;
+                        }
+                    }
+                    if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) {
+                        if (drag-from >= 0) {
+                            let from = drag-from;
+                            let to = drag-to;
+                            drag-from = -1;
+                            if (to != from) { root.cursor = to; root.move-channel(from, to); }
+                        }
+                        press-row = -1;
+                    }
+                }
+                moved => {
+                    pointer-y = self.mouse-y;
+                    if (self.pressed && press-row >= 0 && drag-from < 0 && abs(self.mouse-y - press-y) > 5px) {
+                        drag-from = press-row;
+                    }
+                }
+                scroll-event(e) => {
+                    list.content-y = max(min(0px, list.visible-height - list.content-height), min(0px, list.content-y + e.delta-y));
+                    accept
+                }
+            }
+            SlimScrollBar {
+                x: parent.width - self.width;
+                height: parent.height;
+                content-y <=> list.content-y;
+                content-height: list.content-height;
+                visible-height: list.visible-height;
+            }
+            // The lifted channel, following the pointer.
+            if drag-from >= 0: ChannelItem {
+                x: 0;
+                y: max(0px, min(list.visible-height - row-h, pointer-y - row-h / 2));
+                width: list.visible-width;
+                height: row-h;
+                ch: channels[drag-from];
+                arranging: true;
+                lifted: true;
+            }
+            // Scrolls the list while a channel is dragged near its edges.
+            Timer {
+                interval: 16ms;
+                running: drag-from >= 0 && (pointer-y < 48px || pointer-y > list.visible-height - 48px);
+                triggered => {
+                    list.content-y = max(min(0px, list.visible-height - list.content-height),
+                        min(0px, list.content-y + (pointer-y < 48px ? 10px : -10px)));
+                }
+            }
+
+            // Empty states: each says what to do next.
+            if channels.length == 0 && !loading: VerticalLayout {
+                alignment: center;
+                spacing: 8px;
+                padding: 24px;
+                Text {
+                    text: !has-sources ? "No playlist yet"
+                        : search != "" ? "No channels match \"" + search + "\""
+                        : selected-group == -2 ? "No favorites yet"
+                        : selected-group == -3 ? "Nothing watched yet"
+                        : "No channels here";
+                    horizontal-alignment: center;
+                    font-size: Theme.t-m;
+                    font-weight: 700;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: !has-sources ? "Add a playlist to see its channels here."
+                        : search != "" ? "Check the spelling, or search in All channels."
+                        : selected-group == -2 ? "Select the star next to a channel to keep it here."
+                        : selected-group == -3 ? "Channels you watch will show up here."
+                        : "This list is empty.";
+                    horizontal-alignment: center;
+                    font-size: Theme.t-s;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                }
+            }
+            if loading: VerticalLayout {
+                alignment: center;
+                spacing: 8px;
+                Text {
+                    text: loading-text;
+                    horizontal-alignment: center;
+                    font-size: Theme.t-s;
+                    color: Theme.text-2;
+                }
+            }
+        }
+    }
+}

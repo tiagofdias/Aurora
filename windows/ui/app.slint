@@ -1,0 +1,491 @@
+import { Theme } from "theme.slint";
+import { Icon } from "widgets.slint";
+import { ChannelRow, GroupRow, SourceRow, ServerRow, Shortcut, Now, PlayerState, Page, Poster, PosterRow, EpisodeRow, ResumeCard, GameCard, Detail } from "types.slint";
+import { CataloguePage } from "vod.slint";
+import { NavRail } from "rail.slint";
+import { Home } from "home.slint";
+import { Sidebar } from "sidebar.slint";
+import { ChannelList } from "channels.slint";
+import { Stage } from "stage.slint";
+import { AddPlaylistDialog, SettingsDialog, ServersDialog } from "dialogs.slint";
+
+export { Now, PlayerState, Page, Poster, PosterRow, EpisodeRow, ResumeCard, Detail, ChannelRow, GroupRow, SourceRow, ServerRow, Shortcut }
+
+export component AppWindow inherits Window {
+    title: Now.playing-id >= 0 || Now.vod ? Now.name + " – Aurora" : "Aurora";
+    icon: @image-url("icons/app.png");
+    preferred-width: 1360px;
+    preferred-height: 820px;
+    min-width: 1024px;
+    min-height: 620px;
+    background: Theme.bg;
+    default-font-family: Theme.font;
+    default-font-size: Theme.t-m;
+
+    in-out property <Page> page: Page.home;
+    // Home
+    in property <string> greeting;
+    in property <string> today;
+    in property <[ChannelRow]> home-recent;
+    in property <[ChannelRow]> home-favorites;
+    in property <[ResumeCard]> home-resume;
+    in property <[GameCard]> home-games;
+    in property <bool> home-games-broadcast;
+    in property <[Poster]> home-movies;
+    in property <bool> home-movies-dated;
+    in property <[Poster]> home-series;
+    in property <bool> home-series-dated;
+
+    // Movies and series (one page shows at a time, so they share these)
+    in property <[GroupRow]> vod-categories;
+    in property <int> vod-category: -1;
+    in property <[PosterRow]> vod-rows;
+    in property <int> vod-count;
+    in property <string> vod-heading;
+    in property <bool> vod-loading;
+    in property <string> vod-status;
+    in-out property <string> vod-search;
+    out property <int> vod-cols: catalogue.cols;
+    // Where the player's back button goes.
+    in-out property <Page> player-return: Page.movies;
+
+    // Library
+    in property <[ChannelRow]> channels;
+    in property <[GroupRow]> groups;
+    in property <[GroupRow]> nav-groups;
+    in property <bool> by-country;
+    in property <[GroupRow]> hidden-groups;
+    in property <int> checked-group-count;
+    in property <[SourceRow]> sources;
+    in property <[ServerRow]> servers;
+    // The playlist whose addresses are shown (-1: none).
+    in-out property <int> servers-source: -1;
+    in property <string> servers-playlist;
+    in property <bool> servers-checking;
+    in property <string> servers-error;
+    in property <[Shortcut]> shortcuts;
+    in-out property <int> selected-group: -1;
+    in property <string> group-title: "All channels";
+    in property <int> all-count;
+    in property <int> favorites-count;
+    in property <int> recent-count;
+    in property <string> source-name;
+    in property <bool> has-sources;
+    in property <bool> loading;
+    in property <string> loading-text;
+    in-out property <int> cursor <=> list.cursor;
+    in-out property <string> search <=> list.search;
+
+    // Player
+    in property <image> video-frame;
+    in-out property <bool> fullscreen;
+    in-out property <float> volume: 0.8;
+    in-out property <bool> muted;
+    in-out property <int> engine-index;
+    in property <string> engine-note;
+    in property <string> engine-status;
+    out property <length> video-width: stage.video-width;
+    out property <length> video-height: stage.video-height;
+
+    // Dialogs and messages
+    in-out property <bool> show-add;
+    in-out property <bool> show-settings;
+    in property <bool> add-busy;
+    in property <string> add-error;
+    in property <bool> can-browse;
+    in-out property <string> m3u-location;
+    in-out property <bool> hwdec: true;
+    in-out property <float> buffer-secs: 2;
+    in-out property <bool> merge-duplicates: true;
+    in property <string> toast;
+
+    callback page-changed(Page);
+    callback vod-category-selected(int);
+    callback vod-search-edited(string);
+    callback vod-open-title(int);
+    callback vod-cols-changed(int);
+    callback vod-refresh();
+    callback detail-play();
+    callback detail-restart();
+    callback detail-close();
+    callback detail-season(int);
+    callback detail-episode(int);
+    callback resume-item(int);
+    callback shelf-open(bool, int);
+    callback seek(float);
+    callback skip(float);
+    callback next-episode();
+    callback cancel-autoplay();
+    callback player-back();
+    callback group-selected(int);
+    callback group-checked(int);
+    callback hide-checked-groups();
+    callback show-group(int);
+    callback move-group(int, int);
+    callback groups-edit-done();
+    callback group-range-checked(int);
+    callback merge-changed(bool);
+    callback move-channel(int, int);
+    callback group-filter-edited(string);
+    callback select-shown-groups();
+    callback invert-group-selection();
+    callback clear-group-selection();
+    callback source-selected(int);
+    callback search-edited(string);
+    callback play(int);
+    callback play-cursor(int);
+    callback zap(int);
+    callback toggle-favorite(int);
+    callback toggle-pause();
+    callback toggle-mute();
+    callback volume-changed(float);
+    callback toggle-fullscreen();
+    callback engine-changed(int);
+    callback pick-version(int);
+    callback retry();
+    callback add-m3u(string, string, string);
+    callback add-xtream(string, string, string, string, string);
+    callback open-servers(int);
+    callback use-server(string);
+    callback remove-server(string);
+    callback add-server(string);
+    callback check-servers();
+    callback browse-file();
+    callback refresh-source(int);
+    callback remove-source(int);
+    callback hwdec-changed(bool);
+    callback buffer-changed(float);
+
+    public function open-add() {
+        add.reset();
+        show-settings = false;
+        show-add = true;
+    }
+    public function reveal-cursor() { list.reveal-cursor(); }
+    public function flash-controls() { stage.wake-controls(); }
+
+    function show-page(p: Page) {
+        if page == p { return; }
+        page = p;
+        page-changed(p);
+        keys.focus();
+    }
+
+    // Opens Live TV on a list: -1 all, -2 favorites, -3 recent, or a group.
+    function open-list(id: int) {
+        selected-group = id;
+        cursor = 0;
+        group-selected(id);
+        show-page(Page.live);
+    }
+
+    function move-cursor(delta: int) {
+        if channels.length == 0 { return; }
+        cursor = max(0, min(channels.length - 1, cursor + delta));
+        list.reveal-cursor();
+    }
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (servers-source >= 0) {
+                if (e.text == Key.Escape) { servers-source = -1; return accept; }
+                return reject;
+            }
+            if (show-add || show-settings) {
+                if (e.text == Key.Escape) { show-add = false; show-settings = false; return accept; }
+                return reject;
+            }
+            if (e.modifiers.control && e.text == "1") { show-page(Page.home); return accept; }
+            if (e.modifiers.control && e.text == "2") { show-page(Page.live); return accept; }
+            if (e.modifiers.control && e.text == "3") { show-page(Page.movies); return accept; }
+            if (e.modifiers.control && e.text == "4") { show-page(Page.series); return accept; }
+            if (page == Page.player) {
+                if (e.text == Key.Escape) {
+                    if (fullscreen) { toggle-fullscreen(); } else { player-back(); }
+                    return accept;
+                }
+                if (e.text == Key.LeftArrow) { skip(-10); flash-controls(); return accept; }
+                if (e.text == Key.RightArrow) { skip(30); flash-controls(); return accept; }
+                if (e.text == " " || e.text == "k") { toggle-pause(); flash-controls(); return accept; }
+                if (e.text == "m" || e.text == "M") { toggle-mute(); return accept; }
+                if (e.text == "n" || e.text == "N") { next-episode(); return accept; }
+                if (e.text == Key.F11 || e.text == "f" || e.text == "F") { toggle-fullscreen(); return accept; }
+                if (e.text == "+" || e.text == "=") { volume = min(1, volume + 0.05); volume-changed(volume); return accept; }
+                if (e.text == "-") { volume = max(0, volume - 0.05); volume-changed(volume); return accept; }
+                return reject;
+            }
+            if (e.text == Key.Escape && Detail.open) { detail-close(); return accept; }
+            if ((page == Page.movies || page == Page.series) && e.modifiers.control && (e.text == "f" || e.text == "F")) {
+                if (Detail.open) { detail-close(); }
+                catalogue.focus-search();
+                return accept;
+            }
+            if (page != Page.live) {
+                if (page == Page.home && e.modifiers.control && (e.text == "f" || e.text == "F")) { show-page(Page.live); list.focus-search(); return accept; }
+                if (e.text == " " || e.text == "k") { toggle-pause(); return accept; }
+                if (e.text == "m" || e.text == "M") { toggle-mute(); return accept; }
+                return reject;
+            }
+            if (e.modifiers.control && (e.text == "f" || e.text == "F")) { list.focus-search(); return accept; }
+            if (e.text == "/" && !list.search-focused) { list.focus-search(); return accept; }
+            if (e.text == Key.Escape) {
+                if (fullscreen) { toggle-fullscreen(); return accept; }
+                if (list.search-focused || search != "") {
+                    if (search != "") { search = ""; cursor = 0; search-edited(""); }
+                    keys.focus();
+                    return accept;
+                }
+                return reject;
+            }
+            if (e.text == Key.F11 || (!list.search-focused && (e.text == "f" || e.text == "F"))) { toggle-fullscreen(); return accept; }
+            if (fullscreen) {
+                if (e.text == Key.UpArrow || e.text == Key.PageUp) { zap(-1); return accept; }
+                if (e.text == Key.DownArrow || e.text == Key.PageDown) { zap(1); return accept; }
+            } else {
+                // Alt+arrows move the highlighted channel within the list.
+                if (e.modifiers.alt && e.text == Key.UpArrow && search == "" && cursor > 0) { move-channel(cursor, cursor - 1); cursor -= 1; list.reveal-cursor(); return accept; }
+                if (e.modifiers.alt && e.text == Key.DownArrow && search == "" && cursor < channels.length - 1) { move-channel(cursor, cursor + 1); cursor += 1; list.reveal-cursor(); return accept; }
+                if (e.text == Key.UpArrow) { move-cursor(-1); return accept; }
+                if (e.text == Key.DownArrow) { move-cursor(1); return accept; }
+                if (e.text == Key.PageUp) { move-cursor(-8); return accept; }
+                if (e.text == Key.PageDown) { move-cursor(8); return accept; }
+                if (e.text == "\n") { play-cursor(cursor); return accept; }
+            }
+            if (list.search-focused) { return reject; }
+            if (e.text == " " || e.text == "k") { toggle-pause(); return accept; }
+            if (e.text == "m" || e.text == "M") { toggle-mute(); return accept; }
+            if (e.text == "+" || e.text == "=") { volume = min(1, volume + 0.05); volume-changed(volume); return accept; }
+            if (e.text == "-") { volume = max(0, volume - 0.05); volume-changed(volume); return accept; }
+            if (e.text == "s" || e.text == "S") { toggle-favorite(Now.playing-id); return accept; }
+            reject
+        }
+
+        // Placed explicitly so the column widths below can follow the window
+        // width without feeding back into the window's own size.
+        HorizontalLayout {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            property <bool> live: page == Page.live;
+            property <bool> playing-vod: page == Page.player;
+            property <bool> catalogue-page: page == Page.movies || page == Page.series;
+            NavRail {
+                width: fullscreen || playing-vod ? 0px : 76px;
+                visible: !fullscreen && !playing-vod;
+                page: page;
+                page-changed(p) => { show-page(p); }
+                open-settings => { show-add = false; show-settings = true; }
+            }
+            Rectangle {
+                width: fullscreen || playing-vod ? 0px : 1px;
+                background: Theme.line;
+            }
+            if page == Page.home: Home {
+                horizontal-stretch: 1;
+                has-sources: has-sources;
+                loading: loading;
+                greeting: greeting;
+                today: today;
+                source-name: source-name;
+                all-count: all-count;
+                by-country: by-country;
+                nav-groups: nav-groups;
+                recent: home-recent;
+                resume-items: home-resume;
+                resume-item(i) => { resume-item(i); }
+                games: home-games;
+                games-broadcast: home-games-broadcast;
+                movies: home-movies;
+                movies-dated: home-movies-dated;
+                series: home-series;
+                series-dated: home-series-dated;
+                open-shelf(is-series, i) => {
+                    show-page(is-series ? Page.series : Page.movies);
+                    shelf-open(is-series, i);
+                }
+                see-all(is-series, newest) => {
+                    show-page(is-series ? Page.series : Page.movies);
+                    if (newest) { vod-category-selected(-2); }
+                }
+                favorites: home-favorites;
+                favorites-count: favorites-count;
+                play(id) => { show-page(Page.live); play(id); }
+                open-list(id) => { open-list(id); }
+                add-playlist => { open-add(); }
+                resume => { show-page(Now.vod ? Page.player : Page.live); }
+            }
+            catalogue := CataloguePage {
+                horizontal-stretch: catalogue-page ? 1 : 0;
+                max-width: catalogue-page ? 100000px : 0px;
+                visible: catalogue-page;
+                series: page == Page.series;
+                has-sources: has-sources;
+                categories: vod-categories;
+                selected-category: vod-category;
+                rows: vod-rows;
+                count: vod-count;
+                heading: vod-heading;
+                loading: vod-loading;
+                status: vod-status;
+                search <=> vod-search;
+                category-selected(id) => { vod-category-selected(id); }
+                search-edited(t) => { vod-search-edited(t); }
+                open-title(id) => { vod-open-title(id); }
+                cols-changed(n) => { vod-cols-changed(n); }
+                refresh => { vod-refresh(); }
+                add-playlist => { open-add(); }
+                play => { detail-play(); }
+                restart => { detail-restart(); }
+                close-detail => { detail-close(); keys.focus(); }
+                season-picked(i) => { detail-season(i); }
+                play-episode(i) => { detail-episode(i); }
+            }
+            Sidebar {
+                width: fullscreen || !live ? 0px : (root.width < 1200px ? 220px : 248px);
+                visible: !fullscreen && live;
+                groups: groups;
+                nav-groups: nav-groups;
+                by-country: by-country;
+                hidden-groups: hidden-groups;
+                checked-count: checked-group-count;
+                sources: sources;
+                selected-group: selected-group;
+                all-count: all-count;
+                favorites-count: favorites-count;
+                recent-count: recent-count;
+                source-name: source-name;
+                group-checked(id) => { group-checked(id); }
+                hide-checked-groups => { hide-checked-groups(); }
+                show-group(id) => { show-group(id); }
+                move-group(a, b) => { move-group(a, b); }
+                groups-edit-done => { groups-edit-done(); keys.focus(); }
+                group-range-checked(id) => { group-range-checked(id); }
+                group-filter-edited(t) => { group-filter-edited(t); }
+                select-shown-groups => { select-shown-groups(); }
+                invert-group-selection => { invert-group-selection(); }
+                clear-group-selection => { clear-group-selection(); }
+                group-selected(id) => { selected-group = id; cursor = 0; group-selected(id); keys.focus(); }
+                source-selected(id) => { source-selected(id); }
+                add-playlist => { open-add(); }
+            }
+            Rectangle {
+                width: fullscreen || !live ? 0px : 1px;
+                background: Theme.line;
+            }
+            list := ChannelList {
+                width: fullscreen || !live ? 0px : (root.width < 1200px ? 300px : 360px);
+                visible: !fullscreen && live;
+                channels: channels;
+                title: group-title;
+                selected-group: selected-group;
+                has-sources: has-sources;
+                loading: loading;
+                loading-text: loading-text;
+                search-edited(t) => { search-edited(t); }
+                play(id) => { play(id); keys.focus(); }
+                toggle-favorite(id) => { toggle-favorite(id); }
+                play-cursor => { play-cursor(cursor); }
+                move-channel(a, b) => { move-channel(a, b); }
+            }
+            stage := Stage {
+                horizontal-stretch: live || playing-vod ? 1 : 0;
+                max-width: live || playing-vod ? 100000px : 0px;
+                visible: live || playing-vod;
+                immersive: playing-vod;
+                seek(t) => { seek(t); }
+                skip(d) => { skip(d); }
+                next-episode => { next-episode(); }
+                cancel-autoplay => { cancel-autoplay(); }
+                back => { player-back(); keys.focus(); }
+                frame: video-frame;
+                fullscreen: fullscreen;
+                has-sources: has-sources;
+                engine-index: engine-index;
+                engine-note: engine-note;
+                volume <=> volume;
+                muted: muted;
+                toggle-pause => { toggle-pause(); }
+                toggle-mute => { toggle-mute(); }
+                volume-changed(v) => { volume-changed(v); }
+                toggle-fullscreen => { toggle-fullscreen(); }
+                engine-changed(i) => { engine-index = i; engine-changed(i); }
+                pick-version(i) => { pick-version(i); }
+                retry => { retry(); }
+                add-playlist => { open-add(); }
+                toggle-favorite => { toggle-favorite(Now.playing-id); }
+            }
+        }
+
+        if loading && has-sources: Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: 18px;
+            width: lt.preferred-width + 40px;
+            height: 36px;
+            border-radius: 18px;
+            background: Theme.raised;
+            border-width: 1px;
+            border-color: Theme.line;
+            lt := Text { text: loading-text; font-size: Theme.t-s; font-weight: 600; color: Theme.text; }
+        }
+
+        if toast != "": Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: parent.height - self.height - 24px;
+            width: tt.preferred-width + 40px;
+            height: 40px;
+            border-radius: 20px;
+            background: Theme.raised;
+            border-width: 1px;
+            border-color: Theme.line;
+            drop-shadow-blur: 20px;
+            drop-shadow-color: #00000070;
+            tt := Text { text: toast; font-size: Theme.t-s; font-weight: 600; color: Theme.text; }
+        }
+
+        add := AddPlaylistDialog {
+            visible: show-add;
+            busy: add-busy;
+            error: add-error;
+            can-browse: can-browse;
+            m3u-location <=> m3u-location;
+            close => { if !add-busy { show-add = false; keys.focus(); } }
+            add-m3u(n, l, b) => { add-m3u(n, l, b); }
+            add-xtream(n, s, u, p, b) => { add-xtream(n, s, u, p, b); }
+            browse => { browse-file(); }
+        }
+
+        if show-settings: SettingsDialog {
+            sources: sources;
+            shortcuts: shortcuts;
+            engine-status: engine-status;
+            engine-index <=> engine-index;
+            hwdec <=> hwdec;
+            buffer-secs <=> buffer-secs;
+            close => { show-settings = false; keys.focus(); }
+            engine-changed(i) => { engine-changed(i); }
+            hwdec-changed(v) => { hwdec-changed(v); }
+            buffer-changed(v) => { buffer-changed(v); }
+            merge-duplicates <=> merge-duplicates;
+            merge-changed(v) => { merge-changed(v); }
+            refresh-source(id) => { refresh-source(id); }
+            remove-source(id) => { remove-source(id); }
+            open-servers(id) => { open-servers(id); }
+            add-playlist => { open-add(); }
+        }
+
+        if servers-source >= 0: ServersDialog {
+            playlist: servers-playlist;
+            servers: servers;
+            checking: servers-checking;
+            error: servers-error;
+            close => { servers-source = -1; }
+            use-server(a) => { use-server(a); }
+            remove-server(a) => { remove-server(a); }
+            add-server(a) => { add-server(a); }
+            check-now => { check-servers(); }
+        }
+    }
+
+    init => { keys.focus(); }
+}

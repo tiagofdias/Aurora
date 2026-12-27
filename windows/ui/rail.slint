@@ -1,0 +1,113 @@
+import { Theme } from "theme.slint";
+import { Icon } from "widgets.slint";
+import { Page } from "types.slint";
+
+component RailItem inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+
+    height: 58px;
+    accessible-role: tab;
+    accessible-label: text;
+    accessible-item-selected: selected;
+    accessible-action-default => { clicked(); }
+
+    // The gold tick on the rail's edge marks the open section.
+    Rectangle {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: 3px;
+        height: selected ? 28px : 0px;
+        border-radius: 1.5px;
+        background: Theme.gold;
+        animate height { duration: Theme.normal; easing: ease-out; }
+    }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 4px;
+        width: 44px;
+        height: 30px;
+        border-radius: 15px;
+        background: selected ? Theme.gold-soft : touch.pressed ? Theme.pressed : touch.has-hover ? Theme.hover : transparent;
+        animate background { duration: Theme.fast; }
+        Icon {
+            source: icon;
+            width: 20px;
+            height: 20px;
+            tint: selected ? Theme.gold : touch.has-hover ? Theme.text : Theme.text-2;
+        }
+    }
+    Text {
+        y: 38px;
+        width: parent.width;
+        text: root.text;
+        horizontal-alignment: center;
+        font-size: 11px;
+        font-weight: selected ? 700 : 600;
+        color: selected ? Theme.text : Theme.text-3;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The far-left column: the sections of the app, and Settings at the foot.
+export component NavRail inherits Rectangle {
+    in property <Page> page;
+    callback page-changed(Page);
+    callback open-settings();
+
+    width: 76px;
+    background: Theme.bg;
+
+    VerticalLayout {
+        padding-top: 16px;
+        padding-bottom: 12px;
+        spacing: 4px;
+
+        Rectangle {
+            height: 52px;
+            Rectangle {
+                width: 34px;
+                height: 34px;
+                y: 2px;
+                border-radius: 10px;
+                background: Theme.gold;
+                Icon { source: @image-url("icons/tv.svg"); width: 20px; height: 20px; tint: Theme.gold-ink; }
+            }
+        }
+        RailItem {
+            icon: @image-url("icons/home.svg");
+            text: "Home";
+            selected: page == Page.home;
+            clicked => { page-changed(Page.home); }
+        }
+        RailItem {
+            icon: @image-url("icons/live.svg");
+            text: "Live TV";
+            selected: page == Page.live;
+            clicked => { page-changed(Page.live); }
+        }
+        RailItem {
+            icon: @image-url("icons/film.svg");
+            text: "Movies";
+            selected: page == Page.movies;
+            clicked => { page-changed(Page.movies); }
+        }
+        RailItem {
+            icon: @image-url("icons/series.svg");
+            text: "Series";
+            selected: page == Page.series;
+            clicked => { page-changed(Page.series); }
+        }
+        Rectangle { vertical-stretch: 1; }
+        RailItem {
+            icon: @image-url("icons/settings.svg");
+            text: "Settings";
+            clicked => { open-settings(); }
+        }
+    }
+}

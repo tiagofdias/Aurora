@@ -1,0 +1,481 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icon, IconButton, Button, TextField, Toggle, Segmented, Slider } from "widgets.slint";
+import { SourceRow, ServerRow, Shortcut } from "types.slint";
+
+component Modal inherits Rectangle {
+    in property <string> title;
+    in property <length> card-width: 500px;
+    callback close();
+
+    background: Theme.scrim;
+    // Swallow clicks on the scrim so nothing behind the dialog reacts.
+    TouchArea { clicked => { root.close(); } }
+
+    card := Rectangle {
+        width: min(card-width, root.width - 48px);
+        height: min(body.preferred-height, root.height - 48px);
+        border-radius: Theme.r-l;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.line;
+        drop-shadow-blur: 40px;
+        drop-shadow-color: #00000090;
+        drop-shadow-offset-y: 16px;
+        accessible-role: groupbox;
+        accessible-label: title;
+        TouchArea { }
+        body := VerticalLayout {
+            padding: 24px;
+            spacing: 18px;
+            HorizontalLayout {
+                Text {
+                    text: title;
+                    font-size: Theme.t-xl;
+                    font-weight: 800;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                IconButton {
+                    icon: @image-url("icons/close.svg");
+                    label: "Close";
+                    tint: Theme.text-2;
+                    clicked => { root.close(); }
+                }
+            }
+            @children
+        }
+    }
+}
+
+export component AddPlaylistDialog inherits Modal {
+    in property <bool> busy;
+    in property <string> error;
+    in property <bool> can-browse;
+    in-out property <int> kind: 0;
+    in-out property <string> m3u-location;
+    in-out property <string> xt-server;
+    in-out property <string> xt-user;
+    in-out property <string> xt-pass;
+    in-out property <string> backups;
+    callback add-m3u(string, string, string);
+    callback add-xtream(string, string, string, string, string);
+    callback browse();
+
+    title: "Add a playlist";
+
+    public function reset() {
+        name.text = "";
+        m3u-location = "";
+        xt-server = "";
+        xt-user = "";
+        xt-pass = "";
+        backups = "";
+    }
+
+    Segmented {
+        label: "Playlist type";
+        options: ["M3U link or file", "Xtream Codes"];
+        selected <=> kind;
+    }
+
+    name := TextField {
+        label: "Name";
+        placeholder: "My TV";
+    }
+
+    if kind == 0: HorizontalLayout {
+        spacing: 10px;
+        alignment: stretch;
+        TextField {
+            horizontal-stretch: 1;
+            label: "Link or file";
+            placeholder: "https://example.com/playlist.m3u";
+            text <=> m3u-location;
+            accepted => { if !busy { add-m3u(name.text, m3u-location, backups); } }
+        }
+        if can-browse: VerticalLayout {
+            alignment: end;
+            Button {
+                text: "Browse";
+                has-icon: true;
+                icon: @image-url("icons/folder.svg");
+                clicked => { browse(); }
+            }
+        }
+    }
+
+    if kind == 1: TextField {
+        label: "Server address";
+        placeholder: "http://provider.example:8080";
+        text <=> xt-server;
+    }
+    if kind == 1: HorizontalLayout {
+        spacing: 12px;
+        TextField { label: "Username"; horizontal-stretch: 1; text <=> xt-user; }
+        TextField {
+            label: "Password";
+            password: true;
+            horizontal-stretch: 1;
+            text <=> xt-pass;
+            accepted => { if !busy { add-xtream(name.text, xt-server, xt-user, xt-pass, backups); } }
+        }
+    }
+
+    // Other addresses of the same provider, used when the main one stops answering.
+    if kind == 1 || (m3u-location.to-lowercase().starts-with("http://") || m3u-location.to-lowercase().starts-with("https://")): VerticalLayout {
+        spacing: 6px;
+        TextField {
+            label: "Backup server addresses (optional)";
+            placeholder: "http://backup1.example:8080, http://backup2.example";
+            text <=> backups;
+        }
+        Text {
+            text: "If the main address stops answering, Aurora switches to a working backup on its own. Separate addresses with commas.";
+            wrap: word-wrap;
+            font-size: Theme.t-xs;
+            color: Theme.text-3;
+        }
+    }
+
+    if error != "": Rectangle {
+        border-radius: Theme.r-m;
+        background: Theme.danger.with-alpha(0.12);
+        HorizontalLayout {
+            padding: 12px;
+            spacing: 10px;
+            Icon { source: @image-url("icons/alert.svg"); width: 18px; height: 18px; tint: Theme.danger; }
+            Text { text: error; wrap: word-wrap; font-size: Theme.t-s; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: end;
+        Button { text: "Cancel"; clicked => { root.close(); } }
+        Button {
+            text: busy ? "Adding playlist" : "Add playlist";
+            primary: true;
+            enabled: !busy && (kind == 0 ? m3u-location != "" : xt-server != "" && xt-user != "");
+            clicked => {
+                if kind == 0 { add-m3u(name.text, m3u-location, backups); } else { add-xtream(name.text, xt-server, xt-user, xt-pass, backups); }
+            }
+        }
+    }
+}
+
+component SettingRow inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> description;
+    spacing: 16px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 3px;
+        alignment: center;
+        Text { text: title; font-size: Theme.t-m; font-weight: 700; color: Theme.text; }
+        Text { text: description; font-size: Theme.t-s; color: Theme.text-2; wrap: word-wrap; }
+    }
+    VerticalLayout {
+        alignment: center;
+        @children
+    }
+}
+
+component SectionTitle inherits Text {
+    font-size: Theme.t-s;
+    font-weight: 800;
+    color: Theme.gold;
+}
+
+export component SettingsDialog inherits Modal {
+    in property <[SourceRow]> sources;
+    // The playlist whose removal waits for a second click (-1: none).
+    private property <int> confirm-remove: -1;
+    in property <[Shortcut]> shortcuts;
+    in property <string> engine-status;
+    in-out property <int> engine-index;
+    in-out property <bool> hwdec;
+    in-out property <float> buffer-secs; // 0.5 .. 8
+    in-out property <bool> merge-duplicates;
+    callback merge-changed(bool);
+    callback engine-changed(int);
+    callback hwdec-changed(bool);
+    callback buffer-changed(float);
+    callback refresh-source(int);
+    callback remove-source(int);
+    callback open-servers(int);
+    callback add-playlist();
+
+    title: "Settings";
+    card-width: 600px;
+
+    ScrollView {
+        vertical-stretch: 1;
+        min-height: 200px;
+        preferred-height: inner.preferred-height;
+        inner := VerticalLayout {
+            spacing: 18px;
+            padding-right: 12px;
+
+            SectionTitle { text: "Playback"; }
+            SettingRow {
+                title: "Player engine";
+                description: "MDK is the lightest and the default. mpv and VLC open some streams it can't; Aurora switches on its own when one fails. " + engine-status;
+                Segmented {
+                    label: "Player engine";
+                    options: ["MDK", "mpv", "VLC"];
+                    selected <=> engine-index;
+                    changed(i) => { engine-changed(i); }
+                }
+            }
+            SettingRow {
+                title: "Hardware decoding";
+                description: "Decode video on the graphics card to save power. Turn it off if the picture shows glitches.";
+                Toggle {
+                    label: "Hardware decoding";
+                    checked <=> hwdec;
+                    toggled(v) => { hwdec-changed(v); }
+                }
+            }
+            SettingRow {
+                title: "Network buffer";
+                description: "A longer buffer rides out a shaky connection, a shorter one switches channels faster.";
+                HorizontalLayout {
+                    spacing: 10px;
+                    Slider {
+                        width: 130px;
+                        label: "Network buffer";
+                        value: (buffer-secs - 0.5) / 7.5;
+                        moved(v) => {
+                            buffer-secs = round((0.5 + v * 7.5) * 2) / 2;
+                            buffer-changed(buffer-secs);
+                        }
+                    }
+                    Text { width: 36px; text: buffer-secs + " s"; font-size: Theme.t-s; font-weight: 700; color: Theme.text; vertical-alignment: center; }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.line; }
+            SectionTitle { text: "Channels"; }
+            SettingRow {
+                title: "Show each channel once";
+                description: "Folds versions like Sport 1, Sport 1 HD and Sport 1 4K into one entry, listed once in the category of its best version. Plays the best one; if it fails, the next one opens.";
+                Toggle {
+                    label: "Show each channel once";
+                    checked <=> merge-duplicates;
+                    toggled(v) => { merge-changed(v); }
+                }
+            }
+            Rectangle { height: 1px; background: Theme.line; }
+            SectionTitle { text: "Playlists"; }
+            if sources.length == 0: Text { text: "No playlists yet."; font-size: Theme.t-s; color: Theme.text-2; }
+            for s in sources: Rectangle {
+                height: 58px;
+                border-radius: Theme.r-m;
+                background: Theme.raised;
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 8px;
+                    spacing: 6px;
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Text { text: s.name; font-size: Theme.t-m; font-weight: 700; color: Theme.text; overflow: elide; }
+                        Text { text: s.detail; font-size: Theme.t-xs; color: Theme.text-2; overflow: elide; }
+                    }
+                    if confirm-remove != s.id && s.has-servers: IconButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: @image-url("icons/server.svg");
+                        label: "Server addresses of " + s.name;
+                        tint: Theme.text-2;
+                        clicked => { open-servers(s.id); }
+                    }
+                    if confirm-remove != s.id: IconButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: @image-url("icons/refresh.svg");
+                        label: "Reload " + s.name;
+                        tint: Theme.text-2;
+                        clicked => { refresh-source(s.id); }
+                    }
+                    if confirm-remove != s.id: IconButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: @image-url("icons/trash.svg");
+                        label: "Remove " + s.name;
+                        tint: Theme.danger;
+                        clicked => { confirm-remove = s.id; }
+                    }
+                    if confirm-remove == s.id: Button {
+                        y: (parent.height - self.height) / 2;
+                        text: "Keep";
+                        clicked => { confirm-remove = -1; }
+                    }
+                    if confirm-remove == s.id: Button {
+                        y: (parent.height - self.height) / 2;
+                        text: "Remove";
+                        danger: true;
+                        clicked => { confirm-remove = -1; remove-source(s.id); }
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: start;
+                Button {
+                    text: "Add playlist";
+                    has-icon: true;
+                    icon: @image-url("icons/plus.svg");
+                    clicked => { add-playlist(); }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.line; }
+            SectionTitle { text: "Keyboard"; }
+            for k in shortcuts: HorizontalLayout {
+                spacing: 12px;
+                Rectangle {
+                    width: 120px;
+                    height: 26px;
+                    HorizontalLayout {
+                        alignment: start;
+                        Rectangle {
+                            width: kt.preferred-width + 14px;
+                            border-radius: 6px;
+                            background: Theme.raised;
+                            border-width: 1px;
+                            border-color: Theme.line;
+                            kt := Text { text: k.keys; font-size: Theme.t-xs; font-weight: 700; color: Theme.text; }
+                        }
+                    }
+                }
+                Text { text: k.action; font-size: Theme.t-s; color: Theme.text-2; vertical-alignment: center; }
+            }
+        }
+    }
+}
+
+export component ServersDialog inherits Modal {
+    in property <string> playlist;
+    in property <[ServerRow]> servers;
+    in property <bool> checking;
+    in property <string> error;
+    callback use-server(string);
+    callback remove-server(string);
+    callback add-server(string);
+    callback check-now();
+
+    title: "Server addresses";
+    card-width: 560px;
+
+    Text {
+        text: "Aurora checks these addresses for " + playlist + " each time the app starts and whenever a channel fails. If the one in use stops answering, it switches to the fastest working one. An address that fails every check for 3 days is removed.";
+        wrap: word-wrap;
+        font-size: Theme.t-s;
+        color: Theme.text-2;
+    }
+
+    ScrollView {
+        vertical-stretch: 1;
+        min-height: 80px;
+        preferred-height: list.preferred-height;
+        list := VerticalLayout {
+            spacing: 8px;
+            padding-right: 8px;
+            for s in servers: Rectangle {
+                height: 58px;
+                border-radius: Theme.r-m;
+                background: Theme.raised;
+                border-width: s.in-use ? 1px : 0px;
+                border-color: Theme.gold.with-alpha(0.5);
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 8px;
+                    spacing: 12px;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 10px;
+                        height: 10px;
+                        border-radius: 5px;
+                        background: s.status == 1 ? Theme.ok : s.status == 2 ? Theme.danger : Theme.text-3;
+                        accessible-role: text;
+                        accessible-label: s.status == 1 ? "Answering" : s.status == 2 ? "Not answering" : "Not checked yet";
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Text { text: s.address; font-size: Theme.t-m; font-weight: 700; color: Theme.text; overflow: elide; }
+                        Text { text: s.detail; font-size: Theme.t-xs; color: s.status == 2 ? Theme.danger : Theme.text-2; overflow: elide; }
+                    }
+                    if s.in-use: VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: iu.preferred-width + 16px;
+                            height: 24px;
+                            border-radius: 12px;
+                            background: Theme.gold-soft;
+                            iu := Text { text: "In use"; font-size: Theme.t-xs; font-weight: 800; color: Theme.gold; }
+                        }
+                    }
+                    if !s.in-use: Button {
+                        y: (parent.height - self.height) / 2;
+                        text: "Use";
+                        clicked => { use-server(s.address); }
+                    }
+                    if !s.in-use: IconButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: @image-url("icons/trash.svg");
+                        label: "Remove " + s.address;
+                        tint: Theme.danger;
+                        clicked => { remove-server(s.address); }
+                    }
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: stretch;
+        field := TextField {
+            horizontal-stretch: 1;
+            label: "Add a backup address";
+            placeholder: "http://backup.example:8080";
+            accepted => { if self.text != "" { add-server(self.text); self.text = ""; } }
+        }
+        VerticalLayout {
+            alignment: end;
+            Button {
+                text: "Add";
+                has-icon: true;
+                icon: @image-url("icons/plus.svg");
+                enabled: field.text != "";
+                clicked => { add-server(field.text); field.text = ""; }
+            }
+        }
+    }
+
+    if error != "": Rectangle {
+        border-radius: Theme.r-m;
+        background: Theme.danger.with-alpha(0.12);
+        HorizontalLayout {
+            padding: 12px;
+            spacing: 10px;
+            Icon { source: @image-url("icons/alert.svg"); width: 18px; height: 18px; tint: Theme.danger; }
+            Text { text: error; wrap: word-wrap; font-size: Theme.t-s; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: end;
+        Button {
+            text: checking ? "Checking" : "Check now";
+            has-icon: true;
+            icon: @image-url("icons/refresh.svg");
+            enabled: !checking;
+            clicked => { check-now(); }
+        }
+        Button { text: "Done"; primary: true; clicked => { root.close(); } }
+    }
+}

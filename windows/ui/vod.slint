@@ -1,0 +1,561 @@
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icon, IconButton, Button, Spinner, SlimScrollBar } from "widgets.slint";
+import { GroupRow, Poster, PosterRow, EpisodeRow, Detail } from "types.slint";
+
+// A search box, as in the channel list.
+component SearchBox inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    callback edited(string);
+    public function focus-input() { input.focus(); input.select-all(); }
+    height: 38px;
+    border-radius: Theme.r-m;
+    background: Theme.raised;
+    border-width: input.has-focus ? 1px : 0px;
+    border-color: Theme.gold;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 8px;
+        Icon { y: (parent.height - self.height) / 2; source: @image-url("icons/search.svg"); width: 16px; height: 16px; tint: Theme.text-3; }
+        Rectangle {
+            horizontal-stretch: 1;
+            input := TextInput {
+                y: (parent.height - self.height) / 2;
+                width: 100%;
+                font-size: Theme.t-m;
+                color: Theme.text;
+                selection-background-color: Theme.gold-soft;
+                single-line: true;
+                edited => { root.edited(self.text); }
+            }
+            if input.text == "": Text {
+                x: 0;
+                text: placeholder;
+                font-size: Theme.t-m;
+                color: Theme.text-3;
+                vertical-alignment: center;
+            }
+        }
+        if input.text != "": Rectangle {
+            width: 20px;
+            Icon { source: @image-url("icons/close.svg"); width: 14px; height: 14px; tint: Theme.text-3; }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { input.text = ""; root.edited(""); }
+            }
+        }
+    }
+}
+
+component CategoryItem inherits Rectangle {
+    in property <string> text;
+    in property <int> count: -1;
+    in property <bool> selected;
+    callback clicked();
+    height: 36px;
+    border-radius: Theme.r-m;
+    background: selected ? Theme.gold-soft : touch.pressed ? Theme.pressed : touch.has-hover ? Theme.hover : transparent;
+    animate background { duration: Theme.fast; }
+    accessible-role: list-item;
+    accessible-label: text;
+    accessible-item-selected: selected;
+    accessible-action-default => { clicked(); }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            overflow: elide;
+            font-size: Theme.t-s + 0.5px;
+            font-weight: selected ? 700 : 500;
+            color: selected ? Theme.text : Theme.text-2;
+            horizontal-stretch: 1;
+        }
+        if count >= 0: Text {
+            text: count;
+            vertical-alignment: center;
+            font-size: Theme.t-xs;
+            font-weight: 600;
+            color: selected ? Theme.gold : Theme.text-3;
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// The cover of a movie or series, with its title under it.
+export component PosterCard inherits Rectangle {
+    in property <Poster> poster;
+    in property <length> art-height;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: poster.title;
+    accessible-action-default => { clicked(); }
+
+    art := Rectangle {
+        y: 0;
+        height: art-height;
+        border-radius: Theme.r-m;
+        background: Theme.raised;
+        clip: true;
+        if poster.has-image: Image {
+            width: 100%;
+            height: 100%;
+            source: poster.image;
+            image-fit: cover;
+        }
+        if !poster.has-image: VerticalLayout {
+            padding: 14px;
+            alignment: center;
+            Text {
+                text: poster.title;
+                font-size: Theme.t-m;
+                font-weight: 800;
+                color: Theme.text-2;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+        }
+        if poster.progress >= 0: Rectangle {
+            y: parent.height - 4px;
+            height: 4px;
+            background: #00000090;
+            Rectangle { x: 0; width: parent.width * max(0.03, min(1, poster.progress)); background: Theme.gold; }
+        }
+        // Hover: a lighter veil and a gold edge.
+        Rectangle {
+            background: touch.has-hover ? #ffffff10 : transparent;
+            border-radius: Theme.r-m;
+            border-width: touch.has-hover ? 2px : 0px;
+            border-color: Theme.gold;
+            animate background { duration: Theme.fast; }
+        }
+    }
+    VerticalLayout {
+        y: art-height + 8px;
+        height: parent.height - self.y;
+        spacing: 1px;
+        alignment: start;
+        Text { text: poster.title; font-size: Theme.t-s; font-weight: 700; color: Theme.text; overflow: elide; }
+        Text {
+            text: poster.year != "" && poster.rating != "" ? poster.year + "   ★ " + poster.rating : poster.year != "" ? poster.year : poster.rating != "" ? "★ " + poster.rating : "";
+            font-size: Theme.t-xs;
+            color: Theme.text-3;
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// One movie or series, over the grid.
+component DetailPanel inherits Rectangle {
+    callback play();
+    callback restart();
+    callback close();
+    callback season-picked(int);
+    callback play-episode(int);
+
+    background: Theme.bg;
+
+    TouchArea { }  // Keeps clicks from reaching the grid underneath.
+
+    // The cover again, stretched soft and dim behind the top of the page.
+    // It is the small cached poster scaled up, so it costs no extra memory.
+    if Detail.has-poster: Image {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: min(root.height, 460px);
+        source: Detail.poster;
+        image-fit: cover;
+        opacity: 0.22;
+    }
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: min(root.height, 460px);
+        background: @linear-gradient(180deg, Theme.bg.with-alpha(0.35) 0%, Theme.bg 100%);
+    }
+
+    property <length> poster-w: min(260px, root.width * 0.26);
+
+    HorizontalLayout {
+        padding: 36px;
+        padding-top: 28px;
+        spacing: 36px;
+
+        VerticalLayout {
+            width: poster-w;
+            spacing: 14px;
+            alignment: start;
+            Rectangle {
+                height: poster-w * 1.5;
+                border-radius: Theme.r-l;
+                background: Theme.raised;
+                clip: true;
+                if Detail.has-poster: Image { width: 100%; height: 100%; source: Detail.poster; image-fit: cover; }
+                if !Detail.has-poster: Icon {
+                    source: Detail.series ? @image-url("icons/series.svg") : @image-url("icons/film.svg");
+                    width: 48px; height: 48px; tint: Theme.text-3;
+                }
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 14px;
+            HorizontalLayout {
+                alignment: start;
+                Rectangle {
+                    width: back-row.preferred-width + 18px;
+                    height: 32px;
+                    border-radius: 16px;
+                    background: back-touch.has-hover ? Theme.hover : Theme.raised;
+                    accessible-role: button;
+                    accessible-label: "Back";
+                    accessible-action-default => { close(); }
+                    back-row := HorizontalLayout {
+                        padding-left: 8px;
+                        spacing: 4px;
+                        alignment: center;
+                        Icon { y: (parent.height - self.height) / 2; source: @image-url("icons/arrow-left.svg"); width: 16px; height: 16px; tint: Theme.text-2; }
+                        Text { text: "Back"; font-size: Theme.t-s; font-weight: 700; color: Theme.text-2; vertical-alignment: center; }
+                    }
+                    back-touch := TouchArea { mouse-cursor: pointer; clicked => { close(); } }
+                }
+            }
+            Text {
+                text: Detail.title;
+                font-size: 34px;
+                font-weight: 800;
+                letter-spacing: -0.6px;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+            if Detail.facts != "": Text { text: Detail.facts; font-size: Theme.t-m; color: Theme.text-2; }
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                Button {
+                    primary: true;
+                    has-icon: true;
+                    icon: @image-url("icons/play.svg");
+                    text: Detail.play-label;
+                    enabled: !Detail.loading || !Detail.series;
+                    clicked => { play(); }
+                }
+                if Detail.can-restart: Button {
+                    has-icon: true;
+                    icon: @image-url("icons/refresh.svg");
+                    text: "Start over";
+                    clicked => { restart(); }
+                }
+                if Detail.play-note != "": Text {
+                    text: Detail.play-note;
+                    font-size: Theme.t-s;
+                    color: Theme.text-3;
+                    vertical-alignment: center;
+                }
+            }
+            if Detail.plot != "": Text {
+                text: Detail.plot;
+                font-size: Theme.t-m;
+                color: Theme.text-2;
+                wrap: word-wrap;
+                max-height: 7 * 22px;
+                overflow: elide;
+            }
+            if Detail.genre != "" || Detail.cast != "": VerticalLayout {
+                spacing: 4px;
+                if Detail.genre != "": Text { text: "Genre: " + Detail.genre; font-size: Theme.t-s; color: Theme.text-3; overflow: elide; }
+                if Detail.cast != "": Text { text: "With " + Detail.cast; font-size: Theme.t-s; color: Theme.text-3; overflow: elide; }
+            }
+            if Detail.error != "": Text { text: Detail.error; font-size: Theme.t-s; color: Theme.danger; wrap: word-wrap; }
+
+            // Seasons and episodes
+            if Detail.series && Detail.loading: HorizontalLayout {
+                alignment: start;
+                spacing: 10px;
+                Spinner { size: 22px; }
+                Text { text: "Loading episodes"; font-size: Theme.t-s; color: Theme.text-2; vertical-alignment: center; }
+            }
+            if Detail.series && Detail.seasons.length > 1: HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                for s[i] in Detail.seasons: Rectangle {
+                    width: st.preferred-width + 24px;
+                    height: 32px;
+                    border-radius: 16px;
+                    background: i == Detail.season-index ? Theme.gold : sea.has-hover ? Theme.hover : Theme.raised;
+                    st := Text {
+                        text: s;
+                        font-size: Theme.t-s;
+                        font-weight: 700;
+                        color: i == Detail.season-index ? Theme.gold-ink : Theme.text-2;
+                    }
+                    sea := TouchArea { mouse-cursor: pointer; clicked => { season-picked(i); } }
+                }
+            }
+            if Detail.series: Rectangle {
+                vertical-stretch: 1;
+                min-height: 120px;
+                eps := ListView {
+                    vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                    for e in Detail.episodes: Rectangle {
+                        height: 74px;
+                        Rectangle {
+                            y: 3px;
+                            height: parent.height - 6px;
+                            border-radius: Theme.r-m;
+                            background: et.has-hover ? Theme.hover : e.current ? Theme.raised : transparent;
+                            border-width: e.current ? 1px : 0px;
+                            border-color: Theme.gold.with-alpha(0.5);
+                            HorizontalLayout {
+                                padding-left: 14px;
+                                padding-right: 16px;
+                                spacing: 14px;
+                                Rectangle {
+                                    width: 28px;
+                                    if !e.watched: Text {
+                                        x: 0;
+                                        text: e.number;
+                                        font-size: Theme.t-l;
+                                        font-weight: 800;
+                                        color: e.current ? Theme.gold : Theme.text-3;
+                                    }
+                                    if e.watched: Rectangle {
+                                        x: 0;
+                                        width: 24px;
+                                        height: 24px;
+                                        border-radius: 12px;
+                                        background: Theme.gold.with-alpha(0.16);
+                                        accessible-role: image;
+                                        accessible-label: "Watched";
+                                        Icon { source: @image-url("icons/check.svg"); width: 14px; height: 14px; tint: Theme.gold; }
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 3px;
+                                    horizontal-stretch: 1;
+                                    Text { text: e.title; font-size: Theme.t-m; font-weight: 700; color: e.watched && !e.current ? Theme.text-2 : Theme.text; overflow: elide; }
+                                    Text { text: e.plot != "" ? e.plot : e.detail; font-size: Theme.t-xs; color: Theme.text-3; overflow: elide; }
+                                    if e.progress >= 0 && !e.watched: Rectangle {
+                                        height: 3px;
+                                        border-radius: 1.5px;
+                                        background: Theme.line;
+                                        Rectangle { x: 0; width: parent.width * max(0.03, min(1, e.progress)); border-radius: 1.5px; background: Theme.gold; }
+                                    }
+                                }
+                                Text { text: e.detail; font-size: Theme.t-xs; color: Theme.text-3; vertical-alignment: center; }
+                                Icon { y: (parent.height - self.height) / 2; source: @image-url("icons/play.svg"); width: 18px; height: 18px; tint: et.has-hover || e.current ? Theme.gold : Theme.text-3; }
+                            }
+                            et := TouchArea { mouse-cursor: pointer; clicked => { play-episode(e.index); } }
+                        }
+                    }
+                }
+                SlimScrollBar {
+                    x: parent.width - self.width + 10px;
+                    height: parent.height;
+                    content-y <=> eps.content-y;
+                    content-height: eps.content-height;
+                    visible-height: eps.visible-height;
+                }
+            }
+            if !Detail.series: Rectangle { vertical-stretch: 1; }
+        }
+    }
+}
+
+// Movies or Series: categories on the left, posters on the right.
+export component CataloguePage inherits Rectangle {
+    in property <bool> series;
+    in property <[GroupRow]> categories;
+    in property <int> selected-category: -1;
+    in property <[PosterRow]> rows;
+    in property <int> count;
+    in property <string> heading;
+    in property <bool> loading;
+    in property <string> status;
+    in property <bool> has-sources;
+    in-out property <string> search;
+    // Posters per row, from the width; the app regroups the rows.
+    out property <int> cols: max(2, floor((grid-area.width - 2 * pad + gap) / (146px + gap)));
+    callback category-selected(int);
+    callback search-edited(string);
+    callback open-title(int);
+    callback cols-changed(int);
+    callback refresh();
+    callback add-playlist();
+    callback play();
+    callback restart();
+    callback close-detail();
+    callback season-picked(int);
+    callback play-episode(int);
+
+    changed cols => { cols-changed(cols); }
+    public function focus-search() { search-box.focus-input(); }
+
+    property <length> pad: 32px;
+    property <length> gap: 18px;
+    property <length> tile-w: (grid-area.width - 2 * pad - (cols - 1) * gap) / cols;
+    property <length> art-h: tile-w * 1.5;
+
+    background: Theme.bg;
+
+    HorizontalLayout {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        // Categories
+        Rectangle {
+            width: root.width < 1200px ? 220px : 244px;
+            background: Theme.panel;
+            VerticalLayout {
+                padding: 14px;
+                padding-top: 22px;
+                spacing: 12px;
+                HorizontalLayout {
+                    padding-left: 6px;
+                    spacing: 8px;
+                    Text {
+                        text: series ? "Series" : "Movies";
+                        font-size: Theme.t-xl;
+                        font-weight: 800;
+                        letter-spacing: -0.3px;
+                        color: Theme.text;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                    }
+                    IconButton {
+                        icon: @image-url("icons/refresh.svg");
+                        label: "Update the list";
+                        enabled: !loading && has-sources;
+                        clicked => { refresh(); }
+                    }
+                }
+                search-box := SearchBox {
+                    text <=> search;
+                    placeholder: series ? "Search series" : "Search movies";
+                    edited(t) => { search-edited(t); }
+                }
+                Rectangle {
+                    vertical-stretch: 1;
+                    cats := ListView {
+                        vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                        for c in categories: CategoryItem {
+                            text: c.name;
+                            count: c.count;
+                            selected: c.id == selected-category;
+                            clicked => { category-selected(c.id); }
+                        }
+                    }
+                    SlimScrollBar {
+                        x: parent.width - self.width + 10px;
+                        height: parent.height;
+                        content-y <=> cats.content-y;
+                        content-height: cats.content-height;
+                        visible-height: cats.visible-height;
+                    }
+                }
+            }
+        }
+        Rectangle { width: 1px; background: Theme.line; }
+
+        grid-area := Rectangle {
+            horizontal-stretch: 1;
+            VerticalLayout {
+                HorizontalLayout {
+                    padding-left: pad;
+                    padding-right: pad;
+                    padding-top: 22px;
+                    padding-bottom: 14px;
+                    spacing: 12px;
+                    Text {
+                        text: heading;
+                        font-size: Theme.t-xl;
+                        font-weight: 800;
+                        letter-spacing: -0.3px;
+                        color: Theme.text;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    if !loading && count > 0: Text {
+                        text: count + (count == 1 ? " title" : " titles");
+                        font-size: Theme.t-s;
+                        color: Theme.text-3;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    if loading || count == 0: Rectangle { horizontal-stretch: 1; }
+                }
+                Rectangle {
+                    vertical-stretch: 1;
+                    grid := ListView {
+                        vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                        for r in rows: Rectangle {
+                            height: art-h + 54px + gap;
+                            for p[i] in r.items: PosterCard {
+                                x: pad + i * (tile-w + gap);
+                                y: 0;
+                                width: tile-w;
+                                height: art-h + 54px;
+                                art-height: art-h;
+                                poster: p;
+                                clicked => { open-title(p.id); }
+                            }
+                        }
+                    }
+                    SlimScrollBar {
+                        x: parent.width - self.width - 2px;
+                        height: parent.height;
+                        content-y <=> grid.content-y;
+                        content-height: grid.content-height;
+                        visible-height: grid.visible-height;
+                    }
+
+                    if loading || (count == 0 && status != ""): VerticalLayout {
+                        alignment: center;
+                        spacing: 14px;
+                        padding: 40px;
+                        if loading: HorizontalLayout { alignment: center; Spinner { size: 40px; } }
+                        if !loading: HorizontalLayout {
+                            alignment: center;
+                            Icon { source: series ? @image-url("icons/series.svg") : @image-url("icons/film.svg"); width: 40px; height: 40px; tint: Theme.text-3; }
+                        }
+                        Text {
+                            text: status;
+                            font-size: Theme.t-m;
+                            color: Theme.text-2;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                        if !loading && !has-sources: HorizontalLayout {
+                            alignment: center;
+                            Button {
+                                primary: true;
+                                has-icon: true;
+                                icon: @image-url("icons/plus.svg");
+                                text: "Add a playlist";
+                                clicked => { add-playlist(); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if Detail.open: DetailPanel {
+        play => { play(); }
+        restart => { restart(); }
+        close => { close-detail(); }
+        season-picked(i) => { season-picked(i); }
+        play-episode(i) => { play-episode(i); }
+    }
+}

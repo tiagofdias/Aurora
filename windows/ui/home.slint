@@ -1,0 +1,608 @@
+import { Theme } from "theme.slint";
+import { Icon, Button, SlimScrollBar } from "widgets.slint";
+import { ChannelRow, GroupRow, ResumeCard, GameCard, Poster, Now, PlayerState } from "types.slint";
+import { PosterCard } from "vod.slint";
+
+// A movie or episode to pick up again: its poster, what it is, how far in.
+component ResumeTile inherits Rectangle {
+    in property <ResumeCard> card;
+    callback clicked();
+    border-radius: Theme.r-l;
+    background: touch.pressed ? Theme.pressed : touch.has-hover ? Theme.hover : Theme.panel;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.line.brighter(30%) : Theme.line;
+    animate background { duration: Theme.fast; }
+    accessible-role: button;
+    accessible-label: "Resume " + card.title;
+    accessible-action-default => { clicked(); }
+    HorizontalLayout {
+        padding: 10px;
+        spacing: 14px;
+        Rectangle {
+            width: 64px;
+            border-radius: Theme.r-s;
+            background: Theme.raised;
+            clip: true;
+            if card.has-image: Image { width: 100%; height: 100%; source: card.image; image-fit: cover; }
+            Rectangle {
+                background: touch.has-hover ? #00000060 : transparent;
+                if touch.has-hover: Icon { source: @image-url("icons/play.svg"); width: 24px; height: 24px; tint: Theme.text; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            horizontal-stretch: 1;
+            Text { text: card.title; font-size: Theme.t-m; font-weight: 800; color: Theme.text; overflow: elide; }
+            Text { text: card.subtitle; font-size: Theme.t-xs; color: Theme.text-2; overflow: elide; }
+            Rectangle { height: 4px; }
+            Rectangle {
+                height: 4px;
+                border-radius: 2px;
+                background: Theme.line;
+                Rectangle { x: 0; width: parent.width * max(0.03, min(1, card.progress)); border-radius: 2px; background: Theme.gold; }
+            }
+            Text { text: card.left; font-size: Theme.t-xs; color: Theme.text-3; }
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component ResumeGrid inherits Rectangle {
+    in property <[ResumeCard]> cards;
+    callback picked(int);
+    property <length> gap: 12px;
+    property <int> cols: max(1, floor((self.width + gap) / (300px + gap)));
+    property <length> card-w: (self.width - (cols - 1) * gap) / cols;
+    property <int> shown: min(cards.length, cols);
+    height: 116px;
+    for c[i] in cards: ResumeTile {
+        visible: i < shown;
+        x: i * (card-w + gap);
+        width: card-w;
+        height: 116px;
+        card: c;
+        clicked => { picked(c.index); }
+    }
+}
+
+// One channel on the Home screen: its name, and its quality and versions.
+component ChannelTile inherits Rectangle {
+    in property <ChannelRow> ch;
+    callback clicked();
+
+    border-radius: Theme.r-l;
+    background: touch.pressed ? Theme.pressed : touch.has-hover ? Theme.hover : Theme.panel;
+    border-width: 1px;
+    border-color: ch.playing ? Theme.gold : touch.has-hover ? Theme.line.brighter(30%) : Theme.line;
+    animate background, border-color { duration: Theme.fast; }
+    accessible-role: button;
+    accessible-label: ch.name;
+    accessible-action-default => { clicked(); }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 12px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text { text: ch.name; font-size: Theme.t-m; font-weight: 700; color: Theme.text; overflow: elide; }
+            if ch.playing || ch.group != "": Text {
+                text: ch.playing ? "Playing now" : ch.group;
+                font-size: Theme.t-xs;
+                font-weight: ch.playing ? 700 : 500;
+                color: ch.playing ? Theme.gold : Theme.text-3;
+                overflow: elide;
+            }
+        }
+        if ch.favorite: Icon {
+            y: (parent.height - self.height) / 2;
+            source: @image-url("icons/star-fill.svg");
+            width: 14px;
+            height: 14px;
+            tint: Theme.gold;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A section heading with an optional link on the right.
+component SectionHead inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> link;
+    callback link-clicked();
+    height: 30px;
+    spacing: 12px;
+    Text {
+        text: title;
+        font-size: Theme.t-l;
+        font-weight: 800;
+        letter-spacing: -0.2px;
+        color: Theme.text;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+    }
+    if link != "": Rectangle {
+        width: lt.preferred-width + 16px;
+        border-radius: Theme.r-s;
+        background: lk.has-hover ? Theme.hover : transparent;
+        accessible-role: button;
+        accessible-label: link;
+        accessible-action-default => { link-clicked(); }
+        lt := Text { text: link; font-size: Theme.t-s; font-weight: 700; color: Theme.gold; }
+        lk := TouchArea { mouse-cursor: pointer; clicked => { link-clicked(); } }
+    }
+}
+
+// A game on TV: when, who plays, and the channels it is on. A click tunes
+// to the first channel the playlist has; a channel's pill picks that one.
+component GameTile inherits Rectangle {
+    in property <GameCard> game;
+    callback watch(int);
+    property <bool> playable: game.watch-id >= 0;
+    border-radius: Theme.r-l;
+    background: playable && touch.has-hover ? Theme.hover : Theme.panel;
+    border-width: 1px;
+    border-color: game.on-now ? Theme.live.with-alpha(0.55) : Theme.line;
+    animate background { duration: Theme.fast; }
+    accessible-role: button;
+    accessible-label: game.home + " - " + game.away + ", " + game.day + " " + game.time;
+    accessible-action-default => { if playable { watch(game.watch-id); } }
+
+    touch := TouchArea {
+        enabled: playable;
+        mouse-cursor: playable ? pointer : default;
+        clicked => { watch(game.watch-id); }
+    }
+    VerticalLayout {
+        padding: 16px;
+        padding-top: 13px;
+        padding-bottom: 14px;
+        spacing: 3px;
+        HorizontalLayout {
+            height: 20px;
+            spacing: 7px;
+            if game.on-now: Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: Theme.live;
+            }
+            Text {
+                text: game.on-now ? "On now" : game.day + "  " + game.time;
+                font-size: Theme.t-s;
+                font-weight: 800;
+                color: game.on-now ? Theme.live : Theme.gold;
+                vertical-alignment: center;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: game.competition;
+                font-size: Theme.t-xs;
+                color: Theme.text-3;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        Rectangle { height: 4px; }
+        Text { text: game.home; font-size: Theme.t-m; font-weight: 800; color: Theme.text; overflow: elide; }
+        Text { text: game.away; font-size: Theme.t-m; font-weight: 800; color: Theme.text; overflow: elide; }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            height: 26px;
+            spacing: 6px;
+            alignment: start;
+            for c in game.channels: Rectangle {
+                width: label.preferred-width + 20px;
+                border-radius: 13px;
+                background: c.id < 0 ? transparent : pill.has-hover ? Theme.gold : Theme.gold-soft;
+                border-width: c.id < 0 ? 1px : 0px;
+                border-color: Theme.line;
+                accessible-role: button;
+                accessible-label: c.id < 0 ? c.name + ", not in this playlist" : "Watch " + c.name;
+                accessible-action-default => { if c.id >= 0 { watch(c.id); } }
+                label := Text {
+                    text: c.name;
+                    font-size: Theme.t-xs;
+                    font-weight: 700;
+                    color: c.id < 0 ? Theme.text-3 : pill.has-hover ? Theme.gold-ink : Theme.gold;
+                }
+                pill := TouchArea {
+                    enabled: c.id >= 0;
+                    mouse-cursor: c.id >= 0 ? pointer : default;
+                    clicked => { watch(c.id); }
+                }
+            }
+        }
+    }
+}
+
+component GameGrid inherits Rectangle {
+    in property <[GameCard]> games;
+    in property <int> rows;
+    callback watch(int);
+    property <length> gap: 12px;
+    property <int> cols: max(1, floor((self.width + gap) / (270px + gap)));
+    property <length> tile-w: (self.width - (cols - 1) * gap) / cols;
+    property <length> tile-h: 142px;
+    property <int> shown: min(games.length, cols * rows);
+    // Some games don't fit in the rows.
+    out property <bool> more: games.length > shown;
+    height: ceil(shown / cols) * (tile-h + gap) - gap;
+    for g[i] in games: GameTile {
+        visible: i < shown;
+        x: mod(i, cols) * (tile-w + gap);
+        y: floor(i / cols) * (tile-h + gap);
+        width: tile-w;
+        height: tile-h;
+        game: g;
+        watch(id) => { watch(id); }
+    }
+}
+
+// One row of posters, as many as fit the width.
+component PosterShelf inherits Rectangle {
+    in property <[Poster]> posters;
+    callback picked(int);
+    property <length> gap: 16px;
+    property <int> cols: max(2, floor((self.width + gap) / (132px + gap)));
+    property <length> tile-w: (self.width - (cols - 1) * gap) / cols;
+    height: tile-w * 1.5 + 48px;
+    for p[i] in posters: PosterCard {
+        visible: i < cols;
+        x: i * (tile-w + gap);
+        y: 0;
+        width: tile-w;
+        height: parent.height;
+        art-height: tile-w * 1.5;
+        poster: p;
+        clicked => { picked(p.id); }
+    }
+}
+
+// Channels in rows of equal tiles; `rows` caps how many rows are shown.
+component TileGrid inherits Rectangle {
+    in property <[ChannelRow]> channels;
+    in property <int> rows: 99;
+    callback play(int);
+
+    property <length> gap: 12px;
+    property <length> min-tile: 176px;
+    property <int> cols: max(1, floor((self.width + gap) / (min-tile + gap)));
+    property <length> tile-w: (self.width - (cols - 1) * gap) / cols;
+    property <length> tile-h: 62px;
+    property <int> shown: min(channels.length, cols * rows);
+    height: ceil(shown / cols) * (tile-h + gap) - gap;
+
+    for c[i] in channels: ChannelTile {
+        visible: i < shown;
+        x: mod(i, cols) * (tile-w + gap);
+        y: floor(i / cols) * (tile-h + gap);
+        width: tile-w;
+        height: tile-h;
+        ch: c;
+        clicked => { play(c.id); }
+    }
+}
+
+// A country (or category) to jump into.
+component GroupPill inherits Rectangle {
+    in property <GroupRow> group;
+    callback clicked();
+    height: 40px;
+    border-radius: 20px;
+    background: touch.pressed ? Theme.pressed : touch.has-hover ? Theme.hover : Theme.panel;
+    border-width: 1px;
+    border-color: Theme.line;
+    animate background { duration: Theme.fast; }
+    accessible-role: button;
+    accessible-label: group.name;
+    accessible-action-default => { clicked(); }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 14px;
+        spacing: 10px;
+        Text { text: group.name; font-size: Theme.t-s; font-weight: 700; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+        Text { text: group.count; font-size: Theme.t-xs; font-weight: 600; color: Theme.text-3; vertical-alignment: center; }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component PillGrid inherits Rectangle {
+    in property <[GroupRow]> groups;
+    in property <int> rows: 2;
+    callback picked(int);
+    property <length> gap: 10px;
+    property <int> cols: max(1, floor((self.width + gap) / (168px + gap)));
+    property <length> pill-w: (self.width - (cols - 1) * gap) / cols;
+    property <int> shown: min(groups.length, cols * rows);
+    height: ceil(shown / cols) * (40px + gap) - gap;
+    for g[i] in groups: GroupPill {
+        visible: i < shown;
+        x: mod(i, cols) * (pill-w + gap);
+        y: floor(i / cols) * (40px + gap);
+        width: pill-w;
+        group: g;
+        clicked => { picked(g.id); }
+    }
+}
+
+// What the window opens on: nothing plays until a channel is picked.
+export component Home inherits Rectangle {
+    in property <bool> has-sources;
+    in property <bool> loading;
+    in property <string> greeting;
+    in property <string> today;
+    in property <string> source-name;
+    in property <int> all-count;
+    in property <bool> by-country;
+    in property <[GroupRow]> nav-groups;
+    in property <[ChannelRow]> recent;
+    in property <[ResumeCard]> resume-items;
+    callback resume-item(int);
+    // The newest movies and series; "dated" when the provider says which
+    // are new, else they are simply the first ones.
+    in property <[GameCard]> games;
+    // Some times are the start of the broadcast, not the kick-off.
+    in property <bool> games-broadcast;
+    property <bool> all-games;
+    in property <[Poster]> movies;
+    in property <bool> movies-dated;
+    in property <[Poster]> series;
+    in property <bool> series-dated;
+    callback open-shelf(bool, int);
+    // Movies or Series, on Recently added or on everything.
+    callback see-all(bool, bool);
+    in property <[ChannelRow]> favorites;
+    in property <int> favorites-count;
+    callback play(int);
+    // Opens Live TV on a list: -1 all, -2 favorites, -3 recent, or a group.
+    callback open-list(int);
+    callback add-playlist();
+    // Back to the channel that is playing.
+    callback resume();
+
+    background: Theme.bg;
+
+    // No playlist yet: one clear thing to do.
+    if !has-sources && !loading: VerticalLayout {
+        alignment: center;
+        spacing: 0px;
+        HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                width: min(root.width - 80px, 520px);
+                spacing: 14px;
+                Rectangle {
+                    height: 64px;
+                    Rectangle {
+                        x: 0;
+                        width: 64px;
+                        border-radius: 18px;
+                        background: Theme.gold;
+                        Icon { source: @image-url("icons/tv.svg"); width: 34px; height: 34px; tint: Theme.gold-ink; }
+                    }
+                }
+                Rectangle { height: 8px; }
+                Text {
+                    text: "Welcome to Aurora";
+                    font-size: 40px;
+                    font-weight: 800;
+                    letter-spacing: -0.8px;
+                    color: Theme.text;
+                }
+                Text {
+                    text: "Add the playlist your TV provider gave you, as an M3U link, a file or Xtream Codes details. Your channels, movies and series show up here.";
+                    font-size: Theme.t-l;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                }
+                Rectangle { height: 10px; }
+                HorizontalLayout {
+                    alignment: start;
+                    Button {
+                        primary: true;
+                        has-icon: true;
+                        icon: @image-url("icons/plus.svg");
+                        text: "Add a playlist";
+                        clicked => { add-playlist(); }
+                    }
+                }
+            }
+        }
+    }
+
+    if has-sources || loading: Rectangle {
+        flick := Flickable {
+            content-height: content.preferred-height;
+            content := VerticalLayout {
+                width: flick.width;
+                padding-left: 44px;
+                padding-right: 44px;
+                padding-top: 38px;
+                padding-bottom: 44px;
+                spacing: 34px;
+
+                // Greeting
+                VerticalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: greeting;
+                        font-size: 36px;
+                        font-weight: 800;
+                        letter-spacing: -0.8px;
+                        color: Theme.text;
+                    }
+                    Text {
+                        text: loading ? today + "  ·  Loading " + source-name + "…"
+                            : today + "  ·  " + all-count + " channels" + (by-country && nav-groups.length > 0 ? " from " + nav-groups.length + (nav-groups.length == 1 ? " country" : " countries") : "") + " in " + source-name;
+                        font-size: Theme.t-m;
+                        color: Theme.text-2;
+                        overflow: elide;
+                    }
+                }
+
+                // What is on now, when something is.
+                if Now.playing-id >= 0: Rectangle {
+                    height: 96px;
+                    border-radius: Theme.r-l;
+                    background: np.has-hover ? Theme.hover : Theme.raised;
+                    border-width: 1px;
+                    border-color: Theme.gold.with-alpha(0.45);
+                    animate background { duration: Theme.fast; }
+                    accessible-role: button;
+                    accessible-label: "Back to " + Now.name;
+                    accessible-action-default => { resume(); }
+                    HorizontalLayout {
+                        padding-left: 20px;
+                        padding-right: 18px;
+                        spacing: 18px;
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 3px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                Rectangle {
+                                    y: (parent.height - self.height) / 2;
+                                    width: 8px;
+                                    height: 8px;
+                                    border-radius: 4px;
+                                    background: Now.state == PlayerState.error ? Theme.danger : Theme.live;
+                                }
+                                Text {
+                                    text: Now.state == PlayerState.paused ? "Paused" : Now.state == PlayerState.error ? "Stopped" : "Playing now";
+                                    font-size: Theme.t-xs;
+                                    font-weight: 800;
+                                    color: Theme.text-2;
+                                }
+                            }
+                            Text { text: Now.name; font-size: Theme.t-xl; font-weight: 800; color: Theme.text; overflow: elide; }
+                            Text {
+                                text: Now.has-epg && Now.now-title != "" ? Now.now-title : Now.group;
+                                font-size: Theme.t-s;
+                                color: Theme.text-2;
+                                overflow: elide;
+                            }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        Button {
+                            y: (parent.height - self.height) / 2;
+                            primary: true;
+                            has-icon: true;
+                            icon: @image-url("icons/play.svg");
+                            text: "Watch";
+                            clicked => { resume(); }
+                        }
+                    }
+                    np := TouchArea { mouse-cursor: pointer; clicked => { resume(); } }
+                }
+
+                if games.length > 0: VerticalLayout {
+                    spacing: 14px;
+                    SectionHead {
+                        title: "Games on TV";
+                        link: all-games ? "Show fewer" : grid.more ? "Show all " + games.length : "";
+                        link-clicked => { all-games = !all-games; }
+                    }
+                    grid := GameGrid { games: games; rows: all-games ? 99 : 2; watch(id) => { play(id); } }
+                    if games-broadcast: Text {
+                        text: "Times are when the broadcast starts, in your time zone.";
+                        font-size: Theme.t-xs;
+                        color: Theme.text-3;
+                    }
+                }
+
+                if resume-items.length > 0: VerticalLayout {
+                    spacing: 14px;
+                    SectionHead { title: "Continue watching"; }
+                    ResumeGrid { cards: resume-items; picked(i) => { resume-item(i); } }
+                }
+
+                if movies.length > 0: VerticalLayout {
+                    spacing: 14px;
+                    SectionHead {
+                        title: movies-dated ? "New movies" : "Movies";
+                        link: "See all";
+                        link-clicked => { see-all(false, movies-dated); }
+                    }
+                    PosterShelf { posters: movies; picked(i) => { open-shelf(false, i); } }
+                }
+
+                if series.length > 0: VerticalLayout {
+                    spacing: 14px;
+                    SectionHead {
+                        title: series-dated ? "New series" : "Series";
+                        link: "See all";
+                        link-clicked => { see-all(true, series-dated); }
+                    }
+                    PosterShelf { posters: series; picked(i) => { open-shelf(true, i); } }
+                }
+
+                if recent.length > 0: VerticalLayout {
+                    spacing: 14px;
+                    SectionHead {
+                        title: "Channels you watched";
+                        link: "History";
+                        link-clicked => { open-list(-3); }
+                    }
+                    TileGrid { channels: recent; rows: 1; play(id) => { play(id); } }
+                }
+
+                VerticalLayout {
+                    spacing: 14px;
+                    SectionHead {
+                        title: "Favorites";
+                        link: favorites-count > 0 ? "See all " + favorites-count : "";
+                        link-clicked => { open-list(-2); }
+                    }
+                    if favorites.length > 0: TileGrid { channels: favorites; rows: 2; play(id) => { play(id); } }
+                    if favorites.length == 0: Rectangle {
+                        height: 76px;
+                        border-radius: Theme.r-l;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        HorizontalLayout {
+                            padding-left: 20px;
+                            padding-right: 20px;
+                            spacing: 14px;
+                            Icon { y: (parent.height - self.height) / 2; source: @image-url("icons/star.svg"); width: 22px; height: 22px; tint: Theme.gold; }
+                            Text {
+                                text: "Star the channels you watch most and they'll wait for you here. Press S while one is playing, or use the star next to it.";
+                                font-size: Theme.t-s;
+                                color: Theme.text-2;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                                horizontal-stretch: 1;
+                            }
+                        }
+                    }
+                }
+
+                if nav-groups.length > 0: VerticalLayout {
+                    spacing: 14px;
+                    SectionHead {
+                        title: by-country ? "Browse by country" : "Browse by category";
+                        link: "All channels";
+                        link-clicked => { open-list(-1); }
+                    }
+                    PillGrid { groups: nav-groups; rows: 3; picked(id) => { open-list(id); } }
+                }
+            }
+        }
+        SlimScrollBar {
+            x: parent.width - self.width - 2px;
+            height: parent.height;
+            content-y <=> flick.content-y;
+            content-height: flick.content-height;
+            visible-height: flick.height;
+        }
+    }
+}

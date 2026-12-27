@@ -1,0 +1,170 @@
+export struct ChannelRow {
+    id: int,
+    number: int,
+    name: string,
+    group: string,
+    favorite: bool,
+    playing: bool,
+}
+
+// id: -1 all channels, -2 favorites, -3 recently watched, 0.. a playlist group
+export struct GroupRow {
+    id: int,
+    name: string,
+    count: int,
+    // Ticked while editing the sidebar's categories.
+    checked: bool,
+    // A country with some but not all of its categories ticked.
+    partial: bool,
+}
+
+export struct SourceRow {
+    id: int,
+    name: string,
+    detail: string,
+    active: bool,
+    // Whether the playlist comes from a server, so it can have backups.
+    has-servers: bool,
+}
+
+export struct ServerRow {
+    address: string,
+    // 0 not checked yet, 1 answering, 2 not answering
+    status: int,
+    detail: string,
+    in-use: bool,
+}
+
+export struct Shortcut {
+    keys: string,
+    action: string,
+}
+
+export enum PlayerState { idle, loading, buffering, playing, paused, error, ended }
+
+// Everything the app knows about what is on screen right now.
+export global Now {
+    in-out property <int> playing-id: -1;
+    in property <int> number;
+    in property <string> name;
+    in property <string> group;
+    in property <bool> favorite;
+
+    in property <PlayerState> state: PlayerState.idle;
+    in property <int> buffer-pct;
+    in property <string> error-text;
+    // The failure is DRM protection: no retry or engine switch will help.
+    in property <bool> protected;
+
+    in property <bool> has-epg;
+    in property <string> now-title;
+    in property <string> now-time;
+    in property <float> now-progress;
+    in property <string> next-title;
+    in property <string> next-time;
+
+    in property <string> resolution;
+    in property <string> video-codec;
+    in property <string> audio-codec;
+    in property <string> fps;
+    in property <string> decoder;
+    // A movie or an episode is playing (not live TV).
+    in property <bool> vod;
+    // Seconds into it and its length, while vod.
+    in property <float> position;
+    in property <float> duration;
+    in property <bool> has-next;
+    in property <string> next-label;
+    // Seconds until the next episode starts by itself; 0 when not counting.
+    in property <int> autoplay-left;
+    // Versions of the channel ("Automatic: ...", then each one).
+    in property <[string]> versions;
+    in property <int> version-index;
+}
+
+// The app's top-level sections, picked in the navigation rail. `player` is
+// a movie or episode playing over the whole window.
+export enum Page { home, live, movies, series, player }
+
+// A movie or series in a poster grid.
+export struct Poster {
+    id: int,
+    title: string,
+    // "2021", "7.8", or empty.
+    year: string,
+    rating: string,
+    image: image,
+    has-image: bool,
+    // How much was watched, 0..1, or -1 when never started.
+    progress: float,
+}
+
+// One line of the poster grid.
+export struct PosterRow {
+    items: [Poster],
+}
+
+// A season's episode on a series page.
+export struct EpisodeRow {
+    index: int,
+    number: int,
+    title: string,
+    detail: string,
+    plot: string,
+    progress: float,
+    // The one to play next ("Resume" or "Next up").
+    current: bool,
+    // Seen to the end.
+    watched: bool,
+}
+
+// A channel showing a game; id -1 when the playlist doesn't have it.
+export struct GameChannel {
+    name: string,
+    id: int,
+}
+
+// A game on TV, on Home.
+export struct GameCard {
+    home: string,
+    away: string,
+    competition: string,
+    day: string,
+    time: string,
+    on-now: bool,
+    channels: [GameChannel],
+    // The first of its channels the playlist has, or -1.
+    watch-id: int,
+}
+
+// Something started and not finished, on Home.
+export struct ResumeCard {
+    index: int,
+    title: string,
+    subtitle: string,
+    image: image,
+    has-image: bool,
+    progress: float,
+    left: string,
+}
+
+// The page of one movie or series.
+export global Detail {
+    in-out property <bool> open;
+    in property <bool> series;
+    in property <bool> loading;
+    in property <string> title;
+    in property <string> facts;
+    in property <string> plot;
+    in property <string> genre;
+    in property <string> cast;
+    in property <image> poster;
+    in property <bool> has-poster;
+    in property <string> play-label: "Play";
+    in property <string> play-note;
+    in property <bool> can-restart;
+    in property <[string]> seasons;
+    in-out property <int> season-index;
+    in property <[EpisodeRow]> episodes;
+    in property <string> error;
+}

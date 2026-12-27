@@ -1,0 +1,414 @@
+import { Theme } from "theme.slint";
+
+export component Icon inherits Image {
+    in property <color> tint: Theme.text;
+    width: 20px;
+    height: 20px;
+    colorize: tint;
+    image-fit: contain;
+    accessible-role: none;
+}
+
+// A square, icon-only button. Always carries a label for screen readers
+// and a tooltip-like hint in the accessible description.
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <length> size: 36px;
+    in property <length> icon-size: 20px;
+    in property <bool> active: false;
+    in property <bool> enabled: true;
+    in property <color> tint: Theme.text;
+    out property <bool> hovered: touch.has-hover;
+    callback clicked();
+
+    width: size;
+    height: size;
+    border-radius: Theme.r-m;
+    background: !enabled ? transparent
+        : touch.pressed ? Theme.pressed
+        : touch.has-hover || fs.has-focus ? Theme.hover
+        : active ? Theme.gold-soft : transparent;
+    animate background { duration: Theme.fast; }
+    opacity: enabled ? 1 : 0.4;
+
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { if enabled { clicked(); } }
+
+    Icon {
+        source: icon;
+        width: icon-size;
+        height: icon-size;
+        tint: active ? Theme.gold : tint;
+    }
+
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == "\n") { root.clicked(); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: fs.has-focus ? 2px : 0px;
+        border-color: Theme.gold;
+    }
+}
+
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> has-icon: false;
+    in property <bool> primary: false;
+    in property <bool> danger: false;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 38px;
+    min-width: layout.min-width;
+    border-radius: Theme.r-m;
+    background: !enabled ? Theme.raised
+        : primary ? (touch.pressed ? Theme.gold.darker(15%) : touch.has-hover ? Theme.gold.brighter(8%) : Theme.gold)
+        : (touch.pressed ? Theme.pressed : touch.has-hover ? Theme.hover : Theme.raised);
+    animate background { duration: Theme.fast; }
+    opacity: enabled ? 1 : 0.55;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { if enabled { clicked(); } }
+
+    layout := HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 8px;
+        alignment: center;
+        if has-icon: Icon {
+            y: (parent.height - self.height) / 2;
+            source: icon;
+            width: 18px;
+            height: 18px;
+            tint: primary ? Theme.gold-ink : danger ? Theme.danger : Theme.text;
+        }
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            font-size: Theme.t-m;
+            font-weight: 650;
+            color: primary ? Theme.gold-ink : danger ? Theme.danger : Theme.text;
+        }
+    }
+
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == "\n") { root.clicked(); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: fs.has-focus ? 2px : 0px;
+        border-color: primary ? Theme.text : Theme.gold;
+    }
+}
+
+export component TextField inherits VerticalLayout {
+    in property <string> label;
+    in property <string> placeholder;
+    in property <bool> password: false;
+    in-out property <string> text <=> input.text;
+    out property <bool> has-focus: input.has-focus;
+    callback accepted();
+    callback edited(string);
+    public function focus-input() { input.focus(); }
+
+    spacing: 6px;
+    if label != "": Text {
+        text: label;
+        font-size: Theme.t-s;
+        font-weight: 600;
+        color: Theme.text-2;
+    }
+    Rectangle {
+        height: 40px;
+        border-radius: Theme.r-m;
+        background: Theme.bg;
+        border-width: input.has-focus ? 2px : 1px;
+        border-color: input.has-focus ? Theme.gold : Theme.line;
+        TouchArea { mouse-cursor: MouseCursor.text; clicked => { input.focus(); } }
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            Rectangle {
+                if input.text == "": Text {
+                    width: 100%;
+                    height: 100%;
+                    text: placeholder;
+                    color: Theme.text-3;
+                    font-size: Theme.t-m;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                input := TextInput {
+                    width: 100%;
+                    height: 100%;
+                    vertical-alignment: center;
+                    font-size: Theme.t-m;
+                    color: Theme.text;
+                    selection-background-color: Theme.gold.with-alpha(0.35);
+                    selection-foreground-color: Theme.text;
+                    single-line: true;
+                    input-type: root.password ? InputType.password : InputType.text;
+                    accessible-label: root.label != "" ? root.label : root.placeholder;
+                    accepted => { root.accepted(); }
+                    edited => { root.edited(self.text); }
+                }
+            }
+        }
+    }
+}
+
+export component Toggle inherits Rectangle {
+    in-out property <bool> checked;
+    in property <string> label;
+    callback toggled(bool);
+
+    width: 44px;
+    height: 26px;
+    border-radius: 13px;
+    background: checked ? Theme.gold : Theme.line;
+    animate background { duration: Theme.normal; }
+    accessible-role: switch;
+    accessible-checkable: true;
+    accessible-checked: checked;
+    accessible-label: label;
+    accessible-action-default => { checked = !checked; toggled(checked); }
+
+    knob := Rectangle {
+        x: checked ? parent.width - self.width - 3px : 3px;
+        y: 3px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: checked ? Theme.gold-ink : Theme.text-2;
+        animate x, background { duration: Theme.normal; easing: ease-out; }
+    }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if (e.text == " " || e.text == "\n") { checked = !checked; toggled(checked); return accept; }
+            reject
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { checked = !checked; toggled(checked); }
+    }
+    Rectangle {
+        x: -3px; y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 16px;
+        border-width: fs.has-focus ? 2px : 0px;
+        border-color: Theme.gold;
+    }
+}
+
+// Two or more mutually exclusive options.
+export component Segmented inherits Rectangle {
+    in property <[string]> options;
+    in-out property <int> selected;
+    in property <string> label;
+    callback changed(int);
+
+    height: 36px;
+    border-radius: Theme.r-m;
+    background: Theme.bg;
+    border-width: 1px;
+    border-color: Theme.line;
+    accessible-role: tab-list;
+    accessible-label: label;
+
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 3px;
+        for opt[i] in options: Rectangle {
+            border-radius: Theme.r-m - 3px;
+            background: i == selected ? Theme.gold : seg-touch.has-hover ? Theme.hover : transparent;
+            animate background { duration: Theme.fast; }
+            min-width: seg-text.preferred-width + 28px;
+            accessible-role: tab;
+            accessible-label: opt;
+            accessible-item-selected: i == selected;
+            accessible-action-default => { selected = i; changed(i); }
+            seg-text := Text {
+                text: opt;
+                font-size: Theme.t-s;
+                font-weight: 700;
+                color: i == selected ? Theme.gold-ink : Theme.text-2;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            seg-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { selected = i; changed(i); }
+            }
+        }
+    }
+}
+
+export component Slider inherits Rectangle {
+    in-out property <float> value; // 0..1
+    in property <string> label;
+    callback moved(float);
+
+    height: 24px;
+    accessible-role: slider;
+    accessible-label: label;
+    accessible-value: round(value * 100) + "%";
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    accessible-action-increment => { set(value + 0.05); }
+    accessible-action-decrement => { set(value - 0.05); }
+
+    function set(v: float) {
+        value = max(0, min(1, v));
+        moved(value);
+    }
+
+    track := Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.line;
+        Rectangle {
+            x: 0;
+            width: parent.width * value;
+            border-radius: 2px;
+            background: fs.has-focus || touch.has-hover ? Theme.gold : Theme.text;
+        }
+    }
+    Rectangle {
+        x: parent.width * value - self.width / 2;
+        y: (parent.height - self.height) / 2;
+        width: touch.pressed || touch.has-hover || fs.has-focus ? 14px : 10px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.text;
+        animate width { duration: Theme.fast; }
+    }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.RightArrow || e.text == Key.UpArrow) { set(value + 0.05); return accept; }
+            if (e.text == Key.LeftArrow || e.text == Key.DownArrow) { set(value - 0.05); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) { fs.focus(); set(self.mouse-x / self.width); }
+        }
+        moved => { if (self.pressed) { set(self.mouse-x / self.width); } }
+        scroll-event(e) => {
+            set(value + (e.delta-y > 0 ? 0.05 : -0.05));
+            accept
+        }
+    }
+}
+
+export component Spinner inherits Rectangle {
+    in property <length> size: 36px;
+    in property <color> dot-color: Theme.gold;
+    width: size;
+    height: size;
+    accessible-role: progress-indicator;
+    accessible-label: "Loading";
+    // Three dots that pulse in turn. Cheap: no per-frame path tessellation.
+    HorizontalLayout {
+        spacing: size / 6;
+        alignment: center;
+        for i in 3: Rectangle {
+            y: (root.height - self.height) / 2;
+            width: size / 5;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: root.dot-color;
+            opacity: 0.25 + 0.75 * (0.5 + 0.5 * sin((animation-tick() / 1ms / 600 - i / 3.0) * 360deg));
+        }
+    }
+}
+
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <color> fg: Theme.text-2;
+    in property <color> bg: Theme.raised;
+    height: 24px;
+    width: t.preferred-width + 18px;
+    border-radius: 12px;
+    background: bg;
+    t := Text {
+        text: root.text;
+        font-size: Theme.t-xs;
+        font-weight: 700;
+        color: fg;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// A thin scrollbar laid over the right edge of a list, so the list keeps its
+// full width. Bind content-y both ways to the list's.
+export component SlimScrollBar inherits Rectangle {
+    in-out property <length> content-y;
+    in property <length> content-height;
+    in property <length> visible-height;
+    property <length> max-scroll: max(0px, content-height - visible-height);
+    property <length> thumb-h: max(32px, visible-height * visible-height / max(1px, content-height));
+    property <length> travel: max(1px, visible-height - thumb-h);
+    property <length> grab-y;
+    property <length> grab-scroll;
+    property <bool> active: touch.has-hover || touch.pressed;
+
+    width: 12px;
+    visible: max-scroll > 0;
+
+    Rectangle {
+        x: parent.width - self.width - 3px;
+        y: max-scroll == 0 ? 0px : (-content-y / max-scroll) * travel;
+        width: active ? 7px : 4px;
+        height: thumb-h;
+        border-radius: self.width / 2;
+        background: touch.pressed ? Theme.text-2 : active ? Theme.text-3 : Theme.text-3.with-alpha(0.45);
+        animate width, background { duration: Theme.fast; }
+    }
+    touch := TouchArea {
+        mouse-cursor: default;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                let thumb-y = max-scroll == 0 ? 0px : (-content-y / max-scroll) * travel;
+                if (self.mouse-y < thumb-y || self.mouse-y > thumb-y + thumb-h) {
+                    // Clicked the track: jump so the thumb centres there.
+                    content-y = -max(0px, min(max-scroll, (self.mouse-y - thumb-h / 2) / travel * max-scroll));
+                }
+                grab-y = self.mouse-y;
+                grab-scroll = content-y;
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                content-y = max(-max-scroll, min(0px, grab-scroll - (self.mouse-y - grab-y) / travel * max-scroll));
+            }
+        }
+    }
+}

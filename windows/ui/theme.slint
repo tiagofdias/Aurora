@@ -1,0 +1,46 @@
+// Design tokens. One place for every color, size and duration.
+
+import "fonts/Manrope-Regular.ttf";
+import "fonts/Manrope-Medium.ttf";
+import "fonts/Manrope-SemiBold.ttf";
+import "fonts/Manrope-Bold.ttf";
+import "fonts/Manrope-ExtraBold.ttf";
+
+export global Theme {
+    // Surfaces: ink navy, darkest at the back, lighter as things come forward.
+    out property <color> bg: #0c1322;
+    out property <color> panel: #111a2d;
+    out property <color> raised: #18233b;
+    out property <color> hover: #1f2c49;
+    out property <color> pressed: #263558;
+    out property <color> line: #22304e;
+    out property <color> scrim: #060a13d0;
+
+    // Text
+    out property <color> text: #eef1f8;
+    out property <color> text-2: #aab3cc;
+    out property <color> text-3: #7c87a6;
+
+    // Tuner gold: selection, focus and the thing that is on air.
+    out property <color> gold: #f5b83d;
+    out property <color> gold-soft: #f5b83d26;
+    out property <color> gold-ink: #1b1404;
+    out property <color> live: #ff5468;
+    out property <color> ok: #4fd1a1;
+    out property <color> danger: #ff6b6b;
+
+    out property <string> font: "Manrope";
+    out property <length> t-xs: 11.5px;
+    out property <length> t-s: 13px;
+    out property <length> t-m: 14.5px;
+    out property <length> t-l: 17px;
+    out property <length> t-xl: 22px;
+    out property <length> t-xxl: 30px;
+
+    out property <length> r-s: 6px;
+    out property <length> r-m: 10px;
+    out property <length> r-l: 14px;
+
+    out property <duration> fast: 120ms;
+    out property <duration> normal: 200ms;
+}

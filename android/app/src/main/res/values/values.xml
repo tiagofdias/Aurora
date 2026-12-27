@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">Aurora</string>
+    <color name="bg">#0C1322</color>
+    <color name="gold">#F5B83D</color>
+
+    <style name="Theme.Aurora" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:colorAccent">@color/gold</item>
+        <item name="colorAccent">@color/gold</item>
+        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="27" xmlns:tools="http://schemas.android.com/tools">shortEdges</item>
+    </style>
+</resources>

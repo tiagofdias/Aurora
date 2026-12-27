@@ -1,6 +1,6 @@
 # Aurora
 
-A calm, fast IPTV player for phones, Google TV and Chromecast. It has no channels of its own: you add the playlist from your provider.
+A calm, fast IPTV player for phones, Google TV, Chromecast and Windows. It has no channels of its own: you add the playlist from your provider.
 
 ## Download
 
@@ -12,3 +12,12 @@ A calm, fast IPTV player for phones, Google TV and Chromecast. It has no channel
 Needs Android 8 or newer. Open the file on the device and allow the installation when Android asks.
 
 Aurora finds later versions by itself. When there is one, an **Update now** button shows on Home and in Settings.
+
+## Code
+
+| Folder | App |
+| --- | --- |
+| [`android/`](android) | Phones, tablets, Google TV and casting to Chromecast (Kotlin) |
+| [`windows/`](windows) | Windows desktop (Rust) |
+
+Each folder has a README that says how to build it. The [`android` branch](https://github.com/tiagofdias/Aurora/tree/android) only holds the files that installed copies of Aurora download when they update.
