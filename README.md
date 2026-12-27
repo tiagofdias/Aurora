@@ -2,6 +2,10 @@
 
 A calm, fast IPTV player for phones, Google TV, Chromecast and Windows. It has no channels of its own: you add the playlist from your provider.
 
+[![Watch the demo](demo/preview.webp)](demo/aurora-demo.mp4)
+
+[Watch the video](demo/aurora-demo.mp4) or [see the pictures](demo).
+
 ## Download
 
 | Device | File |
@@ -21,3 +25,7 @@ Aurora finds later versions by itself. When there is one, an **Update now** butt
 | [`windows/`](windows) | Windows desktop (Rust) |
 
 Each folder has a README that says how to build it. The [`android` branch](https://github.com/tiagofdias/Aurora/tree/android) only holds the files that installed copies of Aurora download when they update.
+
+## Licence
+
+[GPL 3](LICENSE). The libraries, video engines and the Manrope font keep their own licences, listed in each folder's README.

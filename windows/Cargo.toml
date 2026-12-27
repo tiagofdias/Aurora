@@ -3,7 +3,7 @@ name = "aurora-iptv"
 version = "0.1.0"
 edition = "2021"
 description = "A lightweight native IPTV player with embedded MDK and libmpv engines"
-license = "MIT"
+license = "GPL-3.0-only"
 
 [dependencies]
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "accessibility"] }
