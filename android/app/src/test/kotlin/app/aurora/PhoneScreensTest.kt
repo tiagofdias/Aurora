@@ -135,7 +135,12 @@ class PhoneScreensTest : ScreenTest() {
         tap("Live TV")
         tap("SIC")
         ui.waitUntil(5000) { app.exo.opened.isNotEmpty() }
+        waitFor("Stable")
         shot("phone-player")
+        app.exo.stall(true)
+        waitFor("Stopped")
+        shot("phone-player-stopped")
+        app.exo.stall(false)
         tap("Movies", last = true)
         back()
         shot("phone-mini")

@@ -5,6 +5,7 @@
 //! into the video target. That costs one copy per frame, so VLC is the third
 //! choice; it opens some streams the others don't.
 
+use crate::health;
 use super::{cstring, EngineKind, EngineOptions, EngineStatus, PlayState, Shared, StreamHeaders, VideoEngine, VideoTarget};
 use glow::HasContext;
 use std::ffi::{c_char, c_float, c_int, c_uint, c_void};
@@ -41,6 +42,18 @@ const EV_ERROR: c_int = 0x10A;
 const EV_LENGTH_CHANGED: c_int = 0x111;
 const EVENTS: [c_int; 8] = [EV_OPENING, EV_BUFFERING, EV_PLAYING, EV_PAUSED, EV_STOPPED, EV_END_REACHED, EV_ERROR, EV_LENGTH_CHANGED];
 
+/// `libvlc_media_stats_t`.
+#[repr(C)]
+#[derive(Default)]
+struct Stats {
+    input: [c_int; 6], // bytes, rates and errors of the input, which this app does not read
+    decoded_video: c_int,
+    decoded_audio: c_int,
+    displayed_pictures: c_int,
+    lost_pictures: c_int,
+    output: [c_int; 5], // sound and streaming out, not read either
+}
+
 struct Api {
     new: unsafe extern "C" fn(c_int, *const *const c_char) -> Inst,
     release: unsafe extern "C" fn(Inst),
@@ -61,6 +74,8 @@ struct Api {
     event_detach: unsafe extern "C" fn(*mut c_void, c_int, EventCb, *mut c_void),
     video_set_callbacks: unsafe extern "C" fn(Player, Option<LockCb>, Option<UnlockCb>, Option<DisplayCb>, *mut c_void),
     video_set_format_callbacks: unsafe extern "C" fn(Player, Option<FormatCb>, Option<CleanupCb>),
+    player_get_media: unsafe extern "C" fn(Player) -> Media,
+    media_get_stats: unsafe extern "C" fn(Media, *mut Stats) -> c_int,
     video_get_size: unsafe extern "C" fn(Player, c_uint, *mut c_uint, *mut c_uint) -> c_int,
     audio_set_volume: unsafe extern "C" fn(Player, c_int) -> c_int,
     audio_set_mute: unsafe extern "C" fn(Player, c_int),
@@ -93,6 +108,8 @@ impl Api {
             event_detach: sym!("libvlc_event_detach"),
             video_set_callbacks: sym!("libvlc_video_set_callbacks"),
             video_set_format_callbacks: sym!("libvlc_video_set_format_callbacks"),
+            player_get_media: sym!("libvlc_media_player_get_media"),
+            media_get_stats: sym!("libvlc_media_get_stats"),
             video_get_size: sym!("libvlc_video_get_size"),
             audio_set_volume: sym!("libvlc_audio_set_volume"),
             audio_set_mute: sym!("libvlc_audio_set_mute"),
@@ -249,7 +266,6 @@ impl VlcEngine {
             "--quiet",
             "--no-video-title-show",
             "--no-osd",
-            "--no-stats",
             "--no-snapshot-preview",
             "--no-sub-autodetect-file",
             hw,
@@ -423,6 +439,22 @@ impl VideoEngine for VlcEngine {
         if !self.stopped {
             unsafe { (self.api.player_set_time)(self.player, (secs.max(0.0) * 1000.0) as i64) };
         }
+    }
+
+    /// VLC draws the last picture again and again while a stream is dry, so
+    /// this counts what it decodes.
+    fn frames(&self) -> Option<health::Frames> {
+        let mut stats = Stats::default();
+        unsafe {
+            let media = (self.api.player_get_media)(self.player);
+            if media.is_null() {
+                return None;
+            }
+            (self.api.media_get_stats)(media, &mut stats);
+            (self.api.media_release)(media);
+        }
+        let (decoded, lost) = (stats.decoded_video.max(0) as u64, stats.lost_pictures.max(0) as u64);
+        (decoded > 0).then(|| health::Frames { shown: decoded.saturating_sub(lost), lost })
     }
 
     fn progress(&mut self) -> Option<(f64, f64)> {

@@ -10,10 +10,11 @@ mod mdk;
 mod mpv;
 mod vlc;
 
+use crate::health::Frames;
 use std::cell::Cell;
 use std::ffi::{c_char, c_void, CStr};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub use gl::VideoTarget;
@@ -98,6 +99,8 @@ pub struct EngineOptions {
 /// stream costs at most 60 redraws a second, and nothing when paused.
 pub struct Shared {
     frame_dirty: AtomicBool,
+    /// Frames the engine has announced.
+    frames: AtomicU64,
     redraw_posted: AtomicBool,
     status_posted: AtomicBool,
     events_posted: AtomicBool,
@@ -117,6 +120,7 @@ impl Shared {
     pub fn new(wake: impl Fn(Wake) + Send + Sync + 'static) -> Arc<Self> {
         Arc::new(Self {
             frame_dirty: AtomicBool::new(false),
+            frames: AtomicU64::new(0),
             redraw_posted: AtomicBool::new(false),
             status_posted: AtomicBool::new(false),
             events_posted: AtomicBool::new(false),
@@ -126,6 +130,7 @@ impl Shared {
     }
 
     pub fn frame_ready(&self) {
+        self.frames.fetch_add(1, Ordering::Relaxed);
         self.frame_dirty.store(true, Ordering::Release);
         if !self.redraw_posted.swap(true, Ordering::AcqRel) {
             (self.wake)(Wake::Redraw);
@@ -136,6 +141,12 @@ impl Shared {
     pub fn take_frame(&self) -> bool {
         self.redraw_posted.store(false, Ordering::Release);
         self.frame_dirty.swap(false, Ordering::AcqRel)
+    }
+
+    /// How many frames were announced; None while the stream has no picture.
+    pub fn frames(&self) -> Option<u64> {
+        let picture = self.status.lock().is_ok_and(|s| s.width > 0);
+        picture.then(|| self.frames.load(Ordering::Relaxed))
     }
 
     pub fn update_status(&self, f: impl FnOnce(&mut EngineStatus)) {
@@ -192,6 +203,8 @@ pub trait VideoEngine {
     /// Position and length in seconds, once the length is known. Live
     /// streams have none.
     fn progress(&mut self) -> Option<(f64, f64)>;
+    /// Frames shown and lost so far; None while the stream has no picture.
+    fn frames(&self) -> Option<Frames>;
     /// Drains queued engine events on the interface thread.
     fn pump(&mut self) {}
 }

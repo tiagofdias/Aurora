@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { Icon } from "widgets.slint";
-import { ChannelRow, GroupRow, SourceRow, ServerRow, Shortcut, Now, PlayerState, Page, Poster, PosterRow, EpisodeRow, ResumeCard, GameCard, Detail } from "types.slint";
+import { ChannelRow, GroupRow, SourceRow, ServerRow, Shortcut, Now, Health, PlayerState, Page, Poster, PosterRow, EpisodeRow, ResumeCard, GameCard, Detail } from "types.slint";
 import { CataloguePage } from "vod.slint";
 import { NavRail } from "rail.slint";
 import { Home } from "home.slint";
@@ -9,7 +9,7 @@ import { ChannelList } from "channels.slint";
 import { Stage } from "stage.slint";
 import { AddPlaylistDialog, SettingsDialog, ServersDialog } from "dialogs.slint";
 
-export { Now, PlayerState, Page, Poster, PosterRow, EpisodeRow, ResumeCard, Detail, ChannelRow, GroupRow, SourceRow, ServerRow, Shortcut }
+export { Now, Health, PlayerState, Page, Poster, PosterRow, EpisodeRow, ResumeCard, Detail, ChannelRow, GroupRow, SourceRow, ServerRow, Shortcut }
 
 export component AppWindow inherits Window {
     title: Now.playing-id >= 0 || Now.vod ? Now.name + " – Aurora" : "Aurora";

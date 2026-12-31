@@ -7,6 +7,7 @@ mod countries;
 mod dedupe;
 mod failover;
 mod games;
+mod health;
 mod library;
 mod lineup;
 mod logos;

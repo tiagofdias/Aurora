@@ -14,8 +14,8 @@ android {
         applicationId = "app.aurora.iptv"
         minSdk = 26
         targetSdk = 36
-        versionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 9
-        versionName = "1.8"
+        versionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 10
+        versionName = "1.9"
         // Where the app looks for newer versions; see scripts/publish.py.
         val feed = providers.gradleProperty("updateFeed").orNull ?: "https://raw.githubusercontent.com/tiagofdias/Aurora/android/update.json"
         buildConfigField("String", "UPDATE_FEED", "\"$feed\"")

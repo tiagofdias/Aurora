@@ -1,6 +1,7 @@
 package app.aurora.player
 
 import android.view.ViewGroup
+import app.aurora.core.Frames
 import kotlinx.coroutines.flow.StateFlow
 
 /** What an engine opens. */
@@ -43,6 +44,9 @@ interface Engine {
     val name: String
     val state: StateFlow<EngineState>
     val tracks: StateFlow<List<Track>>
+
+    /** Counted since the stream opened; null when this player can't tell, or has no picture to show. */
+    val frames: Frames? get() = null
 
     /** Shows the picture inside [container], filling it without distortion. */
     fun attach(container: ViewGroup)

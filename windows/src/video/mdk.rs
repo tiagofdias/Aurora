@@ -3,6 +3,7 @@
 //! The SDK is loaded at runtime (`mdk.dll`, `libmdk.so.0`, `libmdk.dylib`) and
 //! renders into our OpenGL texture through its "foreign context" mode.
 
+use crate::health::Frames;
 use super::{cstring, gl_proc, EngineKind, EngineOptions, PlayState, Shared, StreamHeaders, VideoEngine, VideoTarget};
 use std::ffi::{c_char, c_void, CStr};
 use std::ptr::{null, null_mut};
@@ -683,6 +684,11 @@ impl VideoEngine for MdkEngine {
             let none = SeekCallback { cb: None, opaque: std::ptr::null_mut() };
             (a.seek_with_flags)(a.object, ms, SEEK_DEFAULT, none);
         });
+    }
+
+    fn frames(&self) -> Option<Frames> {
+        // MDK doesn't say how many it had to skip.
+        unsafe { &(*self.ctx).shared }.frames().map(|shown| Frames { shown, lost: 0 })
     }
 
     fn progress(&mut self) -> Option<(f64, f64)> {

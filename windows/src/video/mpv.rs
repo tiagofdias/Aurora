@@ -4,6 +4,7 @@
 //! libmpv is loaded at runtime (`libmpv-2.dll`, `libmpv.so.2`, `libmpv.2.dylib`)
 //! and renders into our OpenGL texture through the render API.
 
+use crate::health::Frames;
 use super::{cstring, gl_proc, EngineKind, EngineOptions, EngineStatus, PlayState, Shared, StreamHeaders, VideoEngine, VideoTarget};
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr::{null, null_mut};
@@ -142,6 +143,7 @@ pub struct MpvEngine {
     /// Playback position and length in seconds, as last reported.
     position: f64,
     duration: f64,
+    lost_frames: u64,
 }
 
 unsafe extern "C" fn on_wakeup(opaque: *mut c_void) {
@@ -167,7 +169,7 @@ impl MpvEngine {
             return Err("libmpv could not create a player".into());
         }
         let shared_ptr = Arc::as_ptr(&shared);
-        let engine = Self { api, handle, render: null_mut(), shared: shared_ptr, _shared: shared, paused: false, default_ua: opts.user_agent.clone(), position: 0.0, duration: 0.0 };
+        let engine = Self { api, handle, render: null_mut(), shared: shared_ptr, _shared: shared, paused: false, default_ua: opts.user_agent.clone(), position: 0.0, duration: 0.0, lost_frames: 0 };
 
         let hwdec = if opts.hardware_decoding { "auto-safe" } else { "no" };
         let cache_secs = format!("{}", (opts.buffer_ms as f64 / 1000.0).max(1.0) * 4.0);
@@ -239,6 +241,7 @@ impl MpvEngine {
                 (8, c"container-fps", FORMAT_DOUBLE),
                 (9, c"hwdec-current", FORMAT_STRING),
                 (10, c"duration", FORMAT_DOUBLE),
+                (11, c"frame-drop-count", FORMAT_INT64),
             ] {
                 (engine.api.observe_property)(engine.handle, id, name.as_ptr(), fmt);
             }
@@ -338,6 +341,7 @@ impl MpvEngine {
                 let v = dbl() as f32;
                 self.shared().update_status(|s| s.fps = v)
             }
+            b"frame-drop-count" => self.lost_frames = int().max(0) as u64,
             b"duration" => self.duration = dbl(),
             b"time-pos" if p.format == FORMAT_DOUBLE => self.position = dbl(),
             b"hwdec-current" => {
@@ -431,6 +435,10 @@ impl VideoEngine for MpvEngine {
     fn seek(&mut self, secs: f64) {
         self.position = secs.max(0.0);
         self.command(&["seek", &format!("{:.1}", secs.max(0.0)), "absolute"]);
+    }
+
+    fn frames(&self) -> Option<Frames> {
+        self.shared().frames().map(|shown| Frames { shown, lost: self.lost_frames })
     }
 
     fn progress(&mut self) -> Option<(f64, f64)> {

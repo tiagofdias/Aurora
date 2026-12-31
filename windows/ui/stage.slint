@@ -1,7 +1,7 @@
 import { ComboBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icon, IconButton, Button, Slider, Spinner, Chip, Segmented } from "widgets.slint";
-import { Now, PlayerState } from "types.slint";
+import { Health, Now, PlayerState } from "types.slint";
 
 // The broadcast lower third: the channel name, then what's on.
 component LowerThird inherits HorizontalLayout {
@@ -49,6 +49,32 @@ component LowerThird inherits HorizontalLayout {
             font-weight: 500;
             color: Theme.text-2;
             overflow: elide;
+        }
+    }
+}
+
+component HealthChip inherits Rectangle {
+    property <color> tint: Now.health == Health.stopped ? Theme.danger : Now.health == Health.unstable ? Theme.gold : Theme.ok;
+    height: 24px;
+    width: row.preferred-width + 20px;
+    border-radius: 12px;
+    background: #ffffff14;
+    row := HorizontalLayout {
+        alignment: center;
+        spacing: 7px;
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 7px;
+            height: 7px;
+            border-radius: 3.5px;
+            background: tint;
+        }
+        Text {
+            text: Now.health == Health.stopped ? "Stopped" : Now.health == Health.unstable ? "Unstable" : "Stable";
+            font-size: Theme.t-xs;
+            font-weight: 700;
+            color: Theme.text;
+            vertical-alignment: center;
         }
     }
 }
@@ -198,6 +224,7 @@ component Controls inherits HorizontalLayout {
         vertical-alignment: center;
     }
     Rectangle { horizontal-stretch: 1; }
+    if Now.health != Health.unknown: HealthChip { y: (parent.height - self.height) / 2; }
     if Now.resolution != "": Chip { y: (parent.height - self.height) / 2; text: Now.resolution; fg: Theme.text; bg: #ffffff14; }
     if Now.video-codec != "": Chip { y: (parent.height - self.height) / 2; text: Now.video-codec; bg: #ffffff14; }
     if Now.fps != "": Chip { y: (parent.height - self.height) / 2; text: Now.fps; bg: #ffffff14; }
@@ -546,6 +573,7 @@ export component Stage inherits Rectangle {
                     spacing: 8px;
                     if Now.decoder != "": Chip { text: "Decoder: " + Now.decoder; }
                     if Now.audio-codec != "": Chip { text: "Audio: " + Now.audio-codec; }
+                    if Now.health-detail != "": Chip { text: Now.health-detail; }
                     if engine-note != "": Chip { text: engine-note; fg: Theme.danger; }
                     Rectangle { horizontal-stretch: 1; }
                 }

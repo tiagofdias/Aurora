@@ -91,9 +91,11 @@ import app.aurora.ui.common.Dot
 import app.aurora.ui.common.Gap
 import app.aurora.ui.common.GoldButton
 import app.aurora.ui.common.Ic
+import app.aurora.ui.common.Health
 import app.aurora.ui.common.IconAction
 import app.aurora.ui.common.Ink
 import app.aurora.ui.common.LiveDot
+import app.aurora.ui.common.Notice
 import app.aurora.ui.common.ProgressLine
 import app.aurora.ui.common.QuietButton
 import app.aurora.ui.common.Round
@@ -298,13 +300,15 @@ private fun BoxScope.Controls(app: AuroraApp, activity: MainActivity, nav: Navig
                 if (state.live) {
                     LiveDot()
                     val quality = if (state.engine.height > 0) "Live, ${state.engine.height}p" else "Live"
-                    Text(if (state.casting) "Playing on your TV" else quality, Modifier.weight(1f).padding(start = 8.dp), style = Type.Tiny, color = Ink.Text)
+                    Text(if (state.casting) "Playing on your TV" else quality, Modifier.padding(start = 8.dp), style = Type.Tiny, color = Ink.Text)
+                    Box(Modifier.weight(1f).padding(start = 14.dp)) { if (full) state.health?.let { Health(it, detail = true) } }
                 } else Timeline(state, Modifier.weight(1f)) { touched++; player.seekTo(it) }
                 if (!state.casting) IconAction(if (full) R.drawable.ic_minimize else R.drawable.ic_maximize, if (full) "Leave full screen" else "Full screen", size = 20.dp, onClick = onFull)
             }
         }
     }
     if (!shown && state.loading && state.problem == null) CircularProgressIndicator(Modifier.align(Alignment.Center).size(44.dp), Ink.Gold, 3.dp)
+    Notice(state)
     level?.let { (icon, v) ->
         Row(Modifier.align(Alignment.TopCenter).padding(20.dp).background(Color(0xCC0C1322), Round.Full).padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Ic(icon, size = 18.dp)
@@ -373,6 +377,7 @@ private fun Below(app: AuroraApp, activity: MainActivity, nav: Navigator, state:
         Column(Modifier.weight(1f)) {
             Text(titleOf(state), style = Type.Title, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitleOf(state), style = Type.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            state.health?.let { Health(it, Modifier.padding(top = 6.dp), detail = true) }
         }
         live?.let { StarAction(app.repository, it.entry.key, it.entry.key in settings.favorites) }
     }

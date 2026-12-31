@@ -425,13 +425,6 @@ impl Library {
         p.visible = visible;
     }
 
-    /// The other versions of a channel, best first.
-    pub fn alternatives(&self, i: u32) -> Vec<u32> {
-        let mut v = self.versions(i);
-        v.retain(|&m| m != i);
-        v
-    }
-
     pub fn merging(&self) -> bool {
         self.picks.borrow().merge
     }
@@ -879,7 +872,6 @@ mod tests {
         assert_eq!(rows.iter().map(|r| (r.name.to_string(), r.count)).collect::<Vec<_>>(), vec![("Portugal".into(), 2), ("United States".into(), 2)]);
         assert_eq!(lib.row_groups(rows[0].id).len(), 3);
 
-        assert_eq!(lib.alternatives(1), vec![0, 2]);
         assert_eq!(lib.note(1), "4K, 3 versions");
         lib.set_merge(false);
         assert_eq!(lib.filter(ALL, "", &favs, &[]), vec![0, 1, 2, 3, 4, 5, 6]);
