@@ -30,6 +30,7 @@ object Ink {
     val GoldInk = Color(0xFF1B1404)
     val Live = Color(0xFFFF6B7C)
     val Danger = Color(0xFFFF8585)
+    val Ok = Color(0xFF4FD1A1)
 }
 
 object Round {

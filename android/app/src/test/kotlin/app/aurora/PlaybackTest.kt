@@ -1,6 +1,8 @@
 package app.aurora
 
 import app.aurora.core.EngineChoice
+import app.aurora.core.Frames
+import app.aurora.core.HealthReport
 import app.aurora.core.Kind
 import app.aurora.core.Title
 import app.aurora.data.LibraryState
@@ -76,6 +78,65 @@ class PlaybackTest : ScreenTest() {
         app.exo.finish()
         until("a dropped stream reopens") { app.exo.opened.size == 3 }
         assertEquals(app.exo.opened[1], app.exo.opened[2])
+    }
+
+    private fun play(seconds: Double) = shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis((seconds * 1000).toLong()))
+
+    /** The channel plays, but stops for two seconds every five. */
+    private fun stumble(times: Int) = repeat(times) {
+        app.exo.stall(true)
+        play(2.0)
+        app.exo.stall(false)
+        play(3.0)
+    }
+
+    private val version get() = (app.player.state.value.item as NowPlaying.Live).version
+
+    @Test fun `a channel that keeps stopping moves to another version, and settles when all do`() {
+        open("PT:sic")
+        until("plays") { app.player.state.value.health?.level == HealthReport.Level.Stable }
+        val versions = app.repository.currentLibrary!!.entry("PT:sic")!!.versions
+        stumble(2)
+        assertEquals(HealthReport.Level.Unstable, app.player.state.value.health?.level)
+        assertEquals(versions[0], version)
+        stumble(1)
+        assertEquals(versions[1], version)
+        assertNotNull(app.player.state.value.notice)
+        play(6.0)
+        assertEquals(null, app.player.state.value.notice)
+        app.exo.stall(true)
+        play(10.0)
+        assertEquals(versions[2], version)
+        app.exo.stall(true)
+        play(10.0)
+        // The first one stumbled least.
+        assertEquals(versions[0], version)
+        assertTrue("struggling" in app.player.state.value.notice!!)
+        val opened = app.exo.opened.size
+        stumble(6)
+        assertEquals(opened, app.exo.opened.size)
+        assertEquals(emptyMap(), app.repository.settings.value.exoRefused)
+    }
+
+    @Test fun `a frozen picture moves on too`() {
+        app.exo.frames = Frames(0, 0)
+        open("PT:sic")
+        until("plays") { app.player.state.value.health != null }
+        app.exo.frames = Frames(100, 0)
+        play(14.0)
+        assertEquals(app.repository.currentLibrary!!.entry("PT:sic")!!.versions[1], version)
+    }
+
+    @Test fun `a version picked by hand stays`() {
+        launch()
+        until("library") { app.repository.library.value is LibraryState.Ready }
+        val sic = app.repository.currentLibrary!!.entry("PT:sic")!!
+        app.player.tune(sic, version = sic.versions[1])
+        until("plays") { app.player.state.value.health != null }
+        stumble(6)
+        assertEquals(sic.versions[1], version)
+        assertEquals(1, app.exo.opened.size)
+        assertEquals(null, app.player.state.value.notice)
     }
 
     @Test fun `gives up with a reason, and a chosen engine is respected`() {

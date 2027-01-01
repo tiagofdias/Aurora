@@ -297,6 +297,10 @@ impl App {
             PlayState::Playing => PlayerState::Playing,
             PlayState::Paused => PlayerState::Paused,
             PlayState::Ended => {
+                // A channel has no end: its stream was cut off.
+                if self.live_was_playing() && self.try_other_version() {
+                    return;
+                }
                 self.vod_ended();
                 PlayerState::Ended
             }
@@ -364,7 +368,6 @@ impl App {
 
     /// Plays a channel the user picked.
     pub(super) fn play(&self, idx: u32) {
-        self.tried_versions.borrow_mut().clear();
         // A version you picked by hand wins over the automatic choice, as
         // long as it still works.
         let lib = self.library.borrow().clone();
@@ -373,7 +376,15 @@ impl App {
             c.pinned_versions.get(&lib.order_key(idx)).cloned()
         };
         let idx = pinned.and_then(|url| lib.versions(idx).into_iter().find(|&v| lib.channels[v as usize].url == url)).unwrap_or(idx);
+        self.start_over_versions(idx);
         self.play_version(idx);
+    }
+
+    /// Every version of the channel gets its go again.
+    fn start_over_versions(&self, idx: u32) {
+        let lib = self.library.borrow().clone();
+        let urls = lib.versions(idx).into_iter().map(|v| lib.channels[v as usize].url.clone()).collect();
+        *self.hopper.borrow_mut() = VersionHopper::new(urls);
     }
 
     /// The version picker: index 0 is automatic, then each version.
@@ -391,7 +402,7 @@ impl App {
             v
         };
         self.save();
-        self.tried_versions.borrow_mut().clear();
+        self.start_over_versions(target);
         self.play_version(target);
     }
 
@@ -408,8 +419,9 @@ impl App {
             return;
         }
         let pinned = self.config.borrow().pinned_versions.contains_key(&lib.order_key(idx));
-        let best = lib.best_in_family(idx);
-        let mut labels: Vec<SharedString> = vec![format!("Automatic: {}", lib.version_label(best)).into()];
+        // Automatic moves between versions, so it names the one it is on.
+        let automatic = if pinned { lib.best_in_family(idx) } else { idx };
+        let mut labels: Vec<SharedString> = vec![format!("Automatic: {}", lib.version_label(automatic)).into()];
         labels.extend(versions.iter().map(|&v| SharedString::from(lib.version_label(v))));
         let index = if pinned { versions.iter().position(|&v| v == idx).map(|p| p as i32 + 1).unwrap_or(0) } else { 0 };
         now.set_versions(slint::ModelRc::new(slint::VecModel::from(labels)));
@@ -444,6 +456,7 @@ impl App {
         now.set_favorite(lib.is_favorite(idx, &self.favorites.borrow()));
         now.set_state(PlayerState::Loading);
         self.stall_timer.stop();
+        self.watch_health();
         now.set_error_text(SharedString::new());
         now.set_protected(ch.drm);
         for setter in [Now::set_resolution, Now::set_video_codec, Now::set_audio_codec, Now::set_fps, Now::set_decoder] {
@@ -587,20 +600,100 @@ impl App {
 
 
 
+    // ------------------------------------------------------------------
+    // Moving between versions
+    // ------------------------------------------------------------------
+
     /// When a channel fails to open, the next best version of it.
     pub(super) fn try_other_version(&self) -> bool {
+        self.leave_version(VersionHopper::FAILED, "That version didn't open. Trying another one.")
+    }
+
+    /// Goes on with another version of the channel, and says why. False when
+    /// there is none worth it.
+    fn leave_version(&self, trouble: f32, why: &str) -> bool {
         let Some(idx) = self.playing.get() else { return false };
         let lib = self.library.borrow().clone();
         if !lib.merging() {
             return false;
         }
-        self.tried_versions.borrow_mut().insert(idx);
-        let next = lib.alternatives(idx).into_iter().find(|a| !self.tried_versions.borrow().contains(a));
-        let Some(next) = next else { return false };
-        log::info!("channel {idx} failed; trying another version ({next})");
-        self.toast("That version didn't open. Trying another one.");
+        let Some(url) = lib.channels.get(idx as usize).map(|c| c.url.as_str()) else { return false };
+        let next = self.hopper.borrow_mut().leave(url, trouble, std::time::Instant::now());
+        let Some(next) = next.and_then(|url| lib.versions(idx).into_iter().find(|&v| lib.channels[v as usize].url == url)) else { return false };
+        log::info!("leaving version {idx} of the channel for {next} (trouble {trouble:.2})");
+        self.toast(why);
         self.play_version(next);
         true
+    }
+
+    fn live_was_playing(&self) -> bool {
+        self.playing.get().is_some()
+            && self.load_started.get().elapsed() > Duration::from_millis(1500)
+            && self.ui().is_some_and(|ui| matches!(ui.global::<Now>().get_state(), PlayerState::Playing | PlayerState::Buffering))
+    }
+
+    fn watch_health(&self) {
+        *self.health.borrow_mut() = StreamHealth::default();
+        self.show_health(None);
+        self.health_timer.start(slint::TimerMode::Repeated, Duration::from_millis(500), || post(|app| app.check_health()));
+    }
+
+    fn stop_watching_health(&self) {
+        self.health_timer.stop();
+        self.show_health(None);
+    }
+
+    fn check_health(&self) {
+        if self.playing.get().is_none() {
+            return self.stop_watching_health();
+        }
+        let Some(ui) = self.ui() else { return };
+        let (state, frames) = {
+            let v = self.video.borrow();
+            let (Some(engine), Some(shared)) = (&v.engine, &v.shared) else { return };
+            let Ok(status) = shared.status.lock() else { return };
+            let state = status.state.clone();
+            drop(status);
+            (state, engine.frames())
+        };
+        let playing = state == PlayState::Playing;
+        let watching = playing || matches!(state, PlayState::Buffering(_));
+        // Nothing is drawn while minimized, which looks like a frozen picture.
+        if !watching || ui.window().is_minimized() {
+            return self.health.borrow_mut().pause();
+        }
+        let now = std::time::Instant::now();
+        let report = self.health.borrow_mut().observe(now, playing, frames);
+        self.show_health(Some(&report));
+        if report.poor {
+            self.leave_poor_version(report.trouble, now);
+        }
+    }
+
+    /// Looks for a version that plays better, unless this one was picked by hand.
+    fn leave_poor_version(&self, trouble: f32, now: std::time::Instant) {
+        let Some(idx) = self.playing.get() else { return };
+        let pinned = self.config.borrow().pinned_versions.contains_key(&self.library.borrow().order_key(idx));
+        if pinned || self.hopper.borrow().resting(now) {
+            return;
+        }
+        let moved = self.leave_version(trouble, "That version kept stopping. Trying another one.");
+        let hopper = self.hopper.borrow();
+        if hopper.resting(now) && (moved || hopper.has_choice()) {
+            self.toast("Every version is struggling. This one did best, and your connection may be the cause.");
+        }
+    }
+
+    fn show_health(&self, report: Option<&health::Report>) {
+        let Some(ui) = self.ui() else { return };
+        let now = ui.global::<Now>();
+        now.set_health(match report.map(|r| r.level) {
+            None => Health::Unknown,
+            Some(health::Level::Stable) => Health::Stable,
+            Some(health::Level::Unstable) => Health::Unstable,
+            Some(health::Level::Stopped) => Health::Stopped,
+        });
+        now.set_health_detail(report.map(health_detail).unwrap_or_default().into());
     }
 
     pub(super) fn stop_playback(&self) {
@@ -609,6 +702,7 @@ impl App {
             e.stop();
         }
         self.playing.set(None);
+        self.stop_watching_health();
         if let Some(ui) = self.ui() {
             let now = ui.global::<Now>();
             now.set_playing_id(-1);

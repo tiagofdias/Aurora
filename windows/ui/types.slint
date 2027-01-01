@@ -42,6 +42,9 @@ export struct Shortcut {
 
 export enum PlayerState { idle, loading, buffering, playing, paused, error, ended }
 
+// How a channel has been playing over the last minute.
+export enum Health { unknown, stable, unstable, stopped }
+
 // Everything the app knows about what is on screen right now.
 export global Now {
     in-out property <int> playing-id: -1;
@@ -80,6 +83,9 @@ export global Now {
     // Versions of the channel ("Automatic: ...", then each one).
     in property <[string]> versions;
     in property <int> version-index;
+    in property <Health> health;
+    // What went wrong in the last minute, or empty.
+    in property <string> health-detail;
 }
 
 // The app's top-level sections, picked in the navigation rail. `player` is

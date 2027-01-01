@@ -114,6 +114,7 @@ class TvScreensTest : ScreenTest() {
     private fun watch() {
         press(Key.DirectionCenter)
         ui.waitUntil(5000) { app.exo.opened.isNotEmpty() }
+        waitFor("Stable")
         shot("tv-player-banner", 300)
         press(Key.DirectionUp)
         waitFor("BBC ONE")

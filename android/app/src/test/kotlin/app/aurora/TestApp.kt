@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.view.ViewGroup
+import app.aurora.core.Frames
 import app.aurora.core.Net
 import app.aurora.player.Engine
 import app.aurora.player.EngineState
@@ -40,6 +41,7 @@ class PretendEngine(override val name: String) : Engine {
     val opened = ArrayList<String>()
     var breaks = false
     var passing = false
+    override var frames: Frames? = null
 
     /** What a file has to choose from. */
     var offers = listOf(
@@ -60,6 +62,9 @@ class PretendEngine(override val name: String) : Engine {
         state.value = EngineState(Phase.Playing, positionMs = startMs, durationMs = if (stream.live) 0 else 6_480_000, height = 1080)
         tracks.value = offers
     }
+
+    /** Runs dry, or goes on. */
+    fun stall(on: Boolean) = state.update { it.copy(phase = if (on) Phase.Loading else Phase.Playing) }
 
     fun finish() = state.update { it.copy(phase = Phase.Ended) }
 

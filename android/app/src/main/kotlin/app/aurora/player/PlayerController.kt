@@ -2,6 +2,7 @@ package app.aurora.player
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.os.SystemClock
 import android.util.Log
 import android.view.ViewGroup
 import app.aurora.cast.CastController
@@ -9,9 +10,12 @@ import app.aurora.cast.CastState
 import app.aurora.core.Channel
 import app.aurora.core.EngineChoice
 import app.aurora.core.Episode
+import app.aurora.core.HealthReport
 import app.aurora.core.Kind
 import app.aurora.core.Library
+import app.aurora.core.StreamHealth
 import app.aurora.core.Title
+import app.aurora.core.VersionHopper
 import app.aurora.core.WatchEntry
 import app.aurora.data.Repository
 import kotlinx.coroutines.CoroutineScope
@@ -60,6 +64,10 @@ data class PlayerState(
     val problem: String? = null,
     /** Why ExoPlayer isn't the one playing this. */
     val refusal: String? = null,
+    /** How the channel has been playing; null for movies and episodes, and until it plays. */
+    val health: HealthReport? = null,
+    /** What Aurora just did on its own, for a few seconds. */
+    val notice: String? = null,
 ) {
     val live: Boolean get() = item is NowPlaying.Live
     val paused: Boolean get() = engine.phase == Phase.Paused
@@ -68,7 +76,8 @@ data class PlayerState(
 
 /**
  * Plays channels, movies and episodes on whichever engine works. When a stream fails it tries, in
- * order: the other built-in engine, then the other versions, then the backup servers.
+ * order: the other built-in engine, then the other versions, then the backup servers. A channel that
+ * plays badly moves to another version too, unless its version was picked by hand.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlayerController(
@@ -88,6 +97,9 @@ class PlayerController(
     private val engine = MutableStateFlow<Engine?>(null)
     private val problem = MutableStateFlow<String?>(null)
     private val refusal = MutableStateFlow<String?>(null)
+    private val health = MutableStateFlow<HealthReport?>(null)
+    private val notice = MutableStateFlow<String?>(null)
+    private var noticeEnds: Job? = null
     private var container: ViewGroup? = null
     private var playing: Job? = null
 
@@ -98,7 +110,9 @@ class PlayerController(
         item, engine, engine.flatMapLatest { it?.state ?: MutableStateFlow(EngineState()) }, problem, refusal,
     ) { item, engine, state, problem, refusal ->
         PlayerState(item, state, engine?.name.orEmpty(), engine === cast.engine && engine != null, problem, refusal)
-    }.stateIn(scope, SharingStarted.Eagerly, PlayerState())
+    }.combine(health) { s, health -> s.copy(health = health) }
+        .combine(notice) { s, notice -> s.copy(notice = notice) }
+        .stateIn(scope, SharingStarted.Eagerly, PlayerState())
 
     val tracks: StateFlow<List<Track>> = engine.flatMapLatest { it?.tracks ?: MutableStateFlow(emptyList()) }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -175,6 +189,7 @@ class PlayerController(
     private fun start(what: NowPlaying, startMs: Long) {
         playing?.cancel()
         problem.value = null
+        health.value = null
         item.value = what
         playing = scope.launch {
             if (!run(what, startMs)) return@launch
@@ -198,58 +213,94 @@ class PlayerController(
         }
     }
 
-    /** Works through the attempts. Returns true when all of them failed. */
+    /** Works through the versions, and the engines for each. Returns true when all of them failed. */
     private suspend fun run(what: NowPlaying, startMs: Long): Boolean {
+        val versions = attempts(what).groupBy { it.stream.url }
+        val hopper = VersionHopper(versions.keys.toList())
         var position = startMs
         /** The address ExoPlayer just failed on. */
         var refused: String? = null
         var lasting = true
-        for (attempt in attempts(what)) {
-            when (val now = item.value) {
-                is NowPlaying.Live -> if (attempt.channel != null) item.value = now.copy(version = attempt.channel)
-                is NowPlaying.File -> item.value = now.copy(version = attempt.version)
-                null -> Unit
-            }
-            if (refused != attempt.stream.url) refusal.value = repository.settings.value.exoRefused[attempt.stream.url]?.ifEmpty { null }
-            var drops = 0
-            var retried = false
-            while (true) {
-                use(attempt.engine)
-                if (!opens(attempt, position)) break
-                val state = attempt.engine.state
-                val started = withTimeoutOrNull(patience(attempt)) {
-                    state.first { it.phase == Phase.Playing || it.phase == Phase.Paused || it.phase == Phase.Failed || it.phase == Phase.Ended }
+        var url = versions.keys.firstOrNull()
+        while (url != null) {
+            val current: String = url
+            /** Where to go when this version plays, but badly. */
+            var better: String? = null
+            for (attempt in versions.getValue(current)) {
+                when (val now = item.value) {
+                    is NowPlaying.Live -> if (attempt.channel != null) item.value = now.copy(version = attempt.channel)
+                    is NowPlaying.File -> item.value = now.copy(version = attempt.version)
+                    null -> Unit
                 }
-                if (started?.phase != Phase.Playing && started?.phase != Phase.Paused) {
-                    if (started?.passing == true && !retried) {
-                        // Providers often refuse a stream for a moment while they close the one before it.
-                        retried = true
-                        delay(RETRY_MS)
-                        continue
+                if (refused != current) refusal.value = repository.settings.value.exoRefused[current]?.ifEmpty { null }
+                val watched = StreamHealth()
+                health.value = null
+                var drops = 0
+                var retried = false
+                while (true) {
+                    use(attempt.engine)
+                    if (!opens(attempt, position)) break
+                    val state = attempt.engine.state
+                    val started = withTimeoutOrNull(patience(attempt)) {
+                        state.first { it.phase == Phase.Playing || it.phase == Phase.Paused || it.phase == Phase.Failed || it.phase == Phase.Ended }
                     }
-                    if (attempt.engine === exo) {
-                        refused = attempt.stream.url
-                        refusal.value = started?.error ?: "It took too long to start"
-                        lasting = started != null && !started.passing
+                    if (started?.phase != Phase.Playing && started?.phase != Phase.Paused) {
+                        if (started?.passing == true && !retried) {
+                            // Providers often refuse a stream for a moment while they close the one before it.
+                            retried = true
+                            delay(RETRY_MS)
+                            continue
+                        }
+                        if (attempt.engine === exo) {
+                            refused = current
+                            refusal.value = started?.error ?: "It took too long to start"
+                            lasting = started != null && !started.passing
+                        }
+                        break
                     }
-                    break
+                    if (attempt.engine === exo) refusal.value = null
+                    if (attempt.engine !== vlc || refused != current || lasting) remember(attempt)
+                    val since = System.currentTimeMillis()
+                    val end = watch(attempt.engine, what, watched) { trouble ->
+                        better = betterVersion(hopper, current, trouble)
+                        better != null
+                    }
+                    if (better != null) break
+                    if (end == Phase.Ended && what is NowPlaying.File) {
+                        saveProgress()
+                        return false
+                    }
+                    // A stream that was fine and dropped is worth reopening before trying another.
+                    position = if (what is NowPlaying.File) state.value.positionMs.takeIf { it > 0 } ?: position else 0
+                    drops = if (System.currentTimeMillis() - since > STABLE_MS) 0 else drops + 1
+                    if (drops > 2) break
+                    delay(700L * (drops + 1))
                 }
-                if (attempt.engine === exo) refusal.value = null
-                if (attempt.engine !== vlc || refused != attempt.stream.url || lasting) remember(attempt)
-                val since = System.currentTimeMillis()
-                val end = watch(attempt.engine, what)
-                if (end == Phase.Ended && what is NowPlaying.File) {
-                    saveProgress()
-                    return false
-                }
-                // A stream that was fine and dropped is worth reopening before trying another.
-                position = if (what is NowPlaying.File) state.value.positionMs.takeIf { it > 0 } ?: position else 0
-                drops = if (System.currentTimeMillis() - since > STABLE_MS) 0 else drops + 1
-                if (drops > 2) break
-                delay(700L * (drops + 1))
+                if (better != null) break
             }
+            url = better ?: hopper.leave(current, VersionHopper.FAILED, SystemClock.elapsedRealtime())
         }
         return true
+    }
+
+    /** The version to move to when [current] plays badly; null to stay with it. */
+    private fun betterVersion(hopper: VersionHopper<String>, current: String, trouble: Float): String? {
+        val now = SystemClock.elapsedRealtime()
+        if (hopper.resting(now) || !online()) return null
+        val better = hopper.leave(current, trouble, now)
+        if (better != null || hopper.size > 1) {
+            announce(if (hopper.resting(now)) "Every version is struggling. This one did best, and your connection may be the cause." else "That version kept stopping. Trying another one.")
+        }
+        return better
+    }
+
+    private fun announce(text: String) {
+        noticeEnds?.cancel()
+        notice.value = text
+        noticeEnds = scope.launch {
+            delay(NOTICE_MS)
+            notice.value = null
+        }
     }
 
     /** How long a stream may take to start. Movies come from slower servers, and VLC reads the device's fonts for their subtitles first. */
@@ -271,14 +322,24 @@ class PlayerController(
         false
     }
 
-    /** Follows a running stream and returns how it stopped. Long stalls count as failing. */
-    private suspend fun watch(engine: Engine, what: NowPlaying): Phase {
+    /**
+     * Follows a running stream and returns how it stopped. Long stalls count as failing. A channel that
+     * plays badly is offered to [leaves] with how bad it is; when that says yes, this ends too.
+     */
+    private suspend fun watch(engine: Engine, what: NowPlaying, watched: StreamHealth, leaves: (Float) -> Boolean): Phase {
         var stalledFor = 0
         var tick = 0
         var languageSet = what !is NowPlaying.File
         while (true) {
             delay(500)
             val s = engine.state.value
+            if (what is NowPlaying.Live) {
+                if (s.phase == Phase.Paused) watched.pause() else {
+                    val report = watched.observe(SystemClock.elapsedRealtime(), s.phase == Phase.Playing, engine.frames)
+                    health.value = report
+                    if (report.poor && leaves(report.trouble)) return s.phase
+                }
+            }
             when (s.phase) {
                 Phase.Ended, Phase.Failed -> return s.phase
                 Phase.Loading -> if (++stalledFor * 500 > STALL_MS) return Phase.Failed
@@ -396,6 +457,7 @@ class PlayerController(
         engine.value?.stop()
         item.value = null
         problem.value = null
+        health.value = null
     }
 
     private fun saveProgress() {
@@ -463,6 +525,7 @@ class PlayerController(
         const val STALL_MS = 15_000
         const val STABLE_MS = 20_000L
         const val RETRY_MS = 1_500L
+        const val NOTICE_MS = 5_000L
         const val MAX_VERSIONS = 5
 
         /** Protocols only VLC speaks. */

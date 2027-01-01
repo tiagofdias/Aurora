@@ -109,6 +109,21 @@ pub(super) fn time_range(start: i64, end: i64) -> String {
     format!("{} – {}", f(start), f(end))
 }
 
+/// "Last minute: 2 stops, 5 s in all, 3% of the picture lost"; empty when
+/// nothing went wrong.
+pub(super) fn health_detail(r: &crate::health::Report) -> String {
+    let mut parts = Vec::new();
+    if r.stops > 0 {
+        let word = if r.stops == 1 { "stop" } else { "stops" };
+        parts.push(format!("{} {word}, {} s in all", r.stops, r.stopped.as_secs_f32().round()));
+    }
+    let lost = (r.lost * 100.0).round();
+    if lost > 0.0 {
+        parts.push(format!("{lost}% of the picture lost"));
+    }
+    if parts.is_empty() { String::new() } else { format!("Last minute: {}", parts.join(", ")) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

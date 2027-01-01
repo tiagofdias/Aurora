@@ -57,8 +57,10 @@ import app.aurora.player.PlayerState
 import app.aurora.player.Track
 import app.aurora.ui.common.Gap
 import app.aurora.ui.common.GoldButton
+import app.aurora.ui.common.Health
 import app.aurora.ui.common.Ink
 import app.aurora.ui.common.LiveDot
+import app.aurora.ui.common.Notice
 import app.aurora.ui.common.ProgressLine
 import app.aurora.ui.common.QuietButton
 import app.aurora.ui.common.Type
@@ -135,6 +137,7 @@ fun TvPlayer(app: AuroraApp, nav: TvNavigator) {
             Over.Versions, Over.Tracks, Over.Engines -> Choices(app, state, over) { over = Over.Nothing }
             else -> Unit
         }
+        Notice(state)
         if (asking) Question(app, nav, state)
     }
 }
@@ -156,6 +159,7 @@ private fun LowerThird(app: AuroraApp, state: PlayerState, controls: Boolean, sh
                 LiveDot(Modifier.padding(start = 14.dp))
                 val height = state.engine.height
                 Text(if (height > 0) "${height}p" else "", Modifier.padding(start = 8.dp), style = Type.Label, color = Ink.Text2)
+                state.health?.let { Health(it, Modifier.padding(start = 18.dp), detail = true) }
             }
         }
         if (live != null) {

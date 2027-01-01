@@ -6,7 +6,7 @@ One app for phones, tablets and Chromecast with Google TV. The phone app also ca
 
 - `core/`: plain Kotlin, no Android. Playlists (Xtream and M3U), one entry per channel with its versions, countries, movies and series (and which are in English), games, backup servers, the relay a Chromecast reads from, and the playlist form a phone fills in for the TV. Tested on its own.
 - `app/data/`: saved settings, playlists and the guide.
-- `app/player/`: ExoPlayer and VLC behind one `Engine` interface, and `PlayerController`, which picks between them. When a stream fails it tries the other engine, then the channel's other versions, then backup servers.
+- `app/player/`: ExoPlayer and VLC behind one `Engine` interface, and `PlayerController`, which picks between them. When a stream fails it tries the other engine, then the channel's other versions, then backup servers. It also watches how a live channel plays (`StreamHealth` in `core/`) and moves to another version when it keeps stopping, unless you picked the version by hand.
 - `app/cast/`: casting. The phone relays the stream, so Google's standard receiver can play it.
 - `app/ui/`: `phone/`, `tv/`, and what they share in `common/`.
 

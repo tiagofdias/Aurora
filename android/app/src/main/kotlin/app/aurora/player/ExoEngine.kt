@@ -25,6 +25,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.ui.PlayerView
+import app.aurora.core.Frames
 import app.aurora.core.Net
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -41,6 +42,13 @@ class ExoEngine(private val context: Context, private val scope: CoroutineScope)
     override val name = "ExoPlayer"
     override val state = MutableStateFlow(EngineState())
     override val tracks = MutableStateFlow<List<Track>>(emptyList())
+
+    override val frames: Frames?
+        get() {
+            val counters = player?.takeIf { view != null && it.videoFormat != null }?.videoDecoderCounters ?: return null
+            counters.ensureUpdated()
+            return Frames(counters.renderedOutputBufferCount.toLong(), counters.droppedBufferCount.toLong())
+        }
 
     private val http = Net.client.newBuilder().callTimeout(0, TimeUnit.SECONDS).readTimeout(12, TimeUnit.SECONDS).build()
     private var player: ExoPlayer? = null

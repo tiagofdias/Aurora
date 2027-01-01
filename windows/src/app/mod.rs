@@ -18,11 +18,12 @@ use format::*;
 
 use crate::config::{self, Config};
 use crate::failover;
+use crate::health::{self, StreamHealth, VersionHopper};
 use crate::library::{self, ChannelModel, Library};
 use crate::logos::LogoCache;
 use crate::playlist::{self, xtream, Channel, Source, SourceKind};
 use crate::video::{self, gl, gl::StateGuard, EngineKind, EngineOptions, PlayState, Shared, VideoEngine, VideoTarget, Wake};
-use crate::{AppWindow, Detail, EpisodeRow, GroupRow, Now, Page, PlayerState, Poster, ResumeCard, ServerRow, Shortcut, SourceRow};
+use crate::{AppWindow, Detail, EpisodeRow, GroupRow, Health, Now, Page, PlayerState, Poster, ResumeCard, ServerRow, Shortcut, SourceRow};
 use glow::HasContext;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::{Cell, RefCell};
@@ -85,8 +86,12 @@ pub struct App {
     group_filter: RefCell<String>,
     /// The last category clicked in edit mode, for Shift+click ranges.
     last_checked: Cell<Option<i32>>,
-    /// Versions already tried for the channel being opened.
-    tried_versions: RefCell<HashSet<u32>>,
+    /// Picks the next version when the channel's current one fails or plays badly.
+    hopper: RefCell<VersionHopper>,
+    /// How the channel on screen has been playing.
+    health: RefCell<StreamHealth>,
+    /// Looks at the live stream twice a second while one is on.
+    health_timer: slint::Timer,
     sources: Rc<VecModel<SourceRow>>,
     servers: Rc<VecModel<ServerRow>>,
     /// Why each address failed its last check, for the Servers screen.
@@ -167,7 +172,9 @@ pub fn run() -> Result<(), slint::PlatformError> {
         checked_groups: RefCell::new(HashSet::new()),
         group_filter: RefCell::new(String::new()),
         last_checked: Cell::new(None),
-        tried_versions: RefCell::new(HashSet::new()),
+        hopper: RefCell::new(Default::default()),
+        health: RefCell::new(Default::default()),
+        health_timer: slint::Timer::default(),
         sources: Rc::new(VecModel::default()),
         servers: Rc::new(VecModel::default()),
         server_errors: RefCell::new(HashMap::new()),

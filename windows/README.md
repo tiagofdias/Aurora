@@ -43,7 +43,11 @@ No external player is launched, ever.
   quality in its name plays. Feed labels the provider puts in front ("MEO:",
   "VO:", "VIP:", "4K:") don't split a channel either, and empty event slots
   ("NO EVENT STREAMING") and heading rows ("##### SPORTS #####") are left out.
-  If the version that opens fails, the next one opens on its own.
+  If the version that opens fails, or keeps stopping, the next one opens on
+  its own. When every version struggles it settles on the best of them for ten
+  minutes. A version you picked by hand is only left when it stops working.
+- A light on the player says how the channel is doing: Stable, Unstable or
+  Stopped, with the stops and lost picture of the last minute below it.
 - Countries list their main channels in the usual national order first (RTP1,
   RTP2, SIC, TVI... for Portugal; Freeview, TDT, TNT order for the UK, Spain,
   France; also Germany, Italy, Brazil, Netherlands, Belgium). "Arrange" above a
@@ -176,6 +180,7 @@ src/
   video/           engine trait, MDK, libmpv and libVLC bindings, GL helpers
   playlist/        M3U parser, Xtream Codes client
   failover.rs      backup server checks and switching
+  health.rs        how well a stream plays, and which version to go on with
   library.rs       groups, search, lazy channel model
   logos.rs         background poster loader and cache
   config.rs        settings and playlist cache

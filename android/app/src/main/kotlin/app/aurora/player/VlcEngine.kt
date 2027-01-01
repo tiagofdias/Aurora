@@ -6,6 +6,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Uri
 import android.view.ViewGroup
+import app.aurora.core.Frames
 import java.util.concurrent.Executors
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -20,9 +21,13 @@ class VlcEngine(private val context: Context) : Engine {
     override val state = MutableStateFlow(EngineState())
     override val tracks = MutableStateFlow<List<Track>>(emptyList())
 
+    /** VLC draws the last picture again and again while a stream is dry, so this counts what it decodes. */
+    override val frames: Frames?
+        get() = media?.stats?.takeIf { it.decodedVideo > 0 }?.let { Frames((it.decodedVideo - it.lostPictures).toLong(), it.lostPictures.toLong()) }
+
     /** Stopping a stalled stream can block for seconds, so VLC never runs on the main thread. */
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "aurora-vlc").apply { isDaemon = true } }
-    private val options = listOf("--network-caching=1500", "--no-stats", "--audio-time-stretch")
+    private val options = listOf("--network-caching=1500", "--audio-time-stretch")
 
     // LibVLC adds options of its own to the list it gets, so each one needs a list that can grow.
     private val forFiles by lazy { LibVLC(context, options.toMutableList()) }
@@ -30,6 +35,7 @@ class VlcEngine(private val context: Context) : Engine {
     /** VLC reads every font on the device before its first picture. Channels send subtitles as images, so they skip it. */
     private val forChannels by lazy { LibVLC(context, (options + "--text-renderer=none").toMutableList()) }
     private var player: MediaPlayer? = null
+    private var media: Media? = null
     private var container: ViewGroup? = null
     private var layout: VLCVideoLayout? = null
     private var startMs = 0L
@@ -79,7 +85,7 @@ class VlcEngine(private val context: Context) : Engine {
         player = p
         p.setEventListener { if (player === p) onEvent(p, it) }
         show(p)
-        val media = Media(vlc, Uri.parse(stream.url)).apply {
+        val opened = Media(vlc, Uri.parse(stream.url)).apply {
             setHWDecoderEnabled(true, false)
             for ((k, v) in stream.headers) when (k) {
                 "User-Agent" -> addOption(":http-user-agent=$v")
@@ -87,8 +93,8 @@ class VlcEngine(private val context: Context) : Engine {
             }
             if (startMs > 0) addOption(":start-time=${startMs / 1000}")
         }
-        p.media = media
-        media.release()
+        p.media = opened
+        media = opened
         worker.execute { if (!p.isReleased) p.play() }
     }
 
@@ -153,13 +159,16 @@ class VlcEngine(private val context: Context) : Engine {
 
     override fun stop() {
         val p = player ?: return
+        val opened = media
         player = null
+        media = null
         p.setEventListener(null)
         hide(p)
         audio.abandonAudioFocusRequest(focus)
         worker.execute {
             p.stop()
             p.release()
+            opened?.release()
         }
         state.value = EngineState()
         tracks.value = emptyList()
